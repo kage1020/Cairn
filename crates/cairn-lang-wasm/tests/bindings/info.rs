@@ -59,19 +59,19 @@ fn a_clean_source_answers_the_report_with_no_lock_verifying_a_target() {
             "buildable_targets": [
                 {
                     "edition": "java",
-                    "buildable": ["1.20.4", "1.21", "1.21.4", "26.3"],
-                    "considered": ["1.20.4", "1.21", "1.21.4", "26.3"],
+                    "buildable": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"],
+                    "considered": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"],
                 },
                 {
                     "edition": "bedrock",
-                    "buildable": ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
-                    "considered": ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
+                    "buildable": ["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"],
+                    "considered": ["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"],
                 },
             ],
             "intended_targets": [],
             "recommended_test_targets": [
-                { "edition": "java", "versions": ["1.20.4", "26.3"] },
-                { "edition": "bedrock", "versions": ["1.21.0", "1.26.60"] },
+                { "edition": "java", "versions": ["1.20.4", "26.4.1"] },
+                { "edition": "bedrock", "versions": ["1.21.0", "1.26.70"] },
             ],
             "verified_target": { "path": "", "status": "missing" },
         }),
@@ -112,6 +112,7 @@ fn a_token_a_version_writes_under_another_id_answers_its_respelled_row() {
                     "col": 17,
                     "written": [
                         { "version": "26.3", "id": "minecraft:iron_chain", "through": "aliases" },
+                        { "version": "26.4.1", "id": "minecraft:iron_chain", "through": "aliases" },
                     ],
                 }],
             },
@@ -123,6 +124,7 @@ fn a_token_a_version_writes_under_another_id_answers_its_respelled_row() {
                     "col": 17,
                     "written": [
                         { "version": "1.26.60", "id": "minecraft:iron_chain", "through": "aliases" },
+                        { "version": "1.26.70", "id": "minecraft:iron_chain", "through": "aliases" },
                     ],
                 }],
             },

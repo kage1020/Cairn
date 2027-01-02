@@ -128,7 +128,7 @@ fn a_token_whose_id_bedrock_gives_another_block_is_written_as_its_own_java_block
     let bedrock = builtin_pack(Edition::Bedrock);
     for version in supported_versions(bedrock) {
         // 1.26.60 is the first version to write a stair's corner.
-        let corner = if version == "1.26.60" {
+        let corner = if ["1.26.60", "1.26.70"].contains(&version) {
             "minecraft:corner=none,"
         } else {
             ""

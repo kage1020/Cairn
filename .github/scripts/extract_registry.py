@@ -120,6 +120,11 @@ BEDROCK_PALETTES = {
         "block_palette.26_60.nbt",
         "9d0feee0cd2edc1499bd7f7922615caee4dd268b598fca45dc396f4d0bdcdaa3",
     ),
+    "1.26.70": (
+        "2f9088c2c962b17ac7dbbbe81b6f8cda3e257f4b",
+        "block_palette.26_70.nbt",
+        "83dd32cb7d43d76d9968f32f255351e7695236a71eeb71c6462783b57583198d",
+    ),
 }
 
 GEYSER_MAPPINGS = "https://raw.githubusercontent.com/GeyserMC/mappings/{commit}/blocks.nbt"
@@ -148,6 +153,11 @@ BEDROCK_STATE_MAPS = {
         "b1934f14ad6fba5ea00ee2938e1f8cbef48e6b12",
         "efc9305b53fc170dd153eb417e003a61f2b17f924592892726ecffc3dce58536",
         "26.3",
+    ),
+    "1.26.70": (
+        "56debdbc2ecf77e5f853d3e4465ff3313b43de76",
+        "bf4e1df51d7f1736f7d1968f1867c3c5db68193b011871ded46ef6a20b2de78d",
+        "26.4.1",
     ),
 }
 

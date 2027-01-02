@@ -259,7 +259,7 @@ fn bedrock_mcstructure_is_uncompressed_little_endian() {
 /// with `1.21.60`, and not the release's key in Bedrock's version order.
 #[test]
 fn bedrock_lockfile_records_bedrock_target_and_pack_hash() {
-    for mc_version in ["1.21.60", "1.26.60"] {
+    for mc_version in ["1.21.60", "1.26.60", "1.26.70"] {
         let tmp = TempDir::new().expect("tempdir");
         let dst = tmp.path().join("roof-flat.crn");
         fs::copy(examples_dir().join("roof-flat.crn"), &dst).expect("copy roof-flat");

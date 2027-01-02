@@ -1124,15 +1124,15 @@ const STAMP_NOTE: &str = "  note: `cairn diff-blocks` builds the source at the s
 
 #[test]
 fn a_floor_past_the_stamp_refuses_the_run_with_a_fix_it_takes_and_a_note_naming_the_stamp() {
-    let shipped = "1.20.4, 1.21, 1.21.4, 26.3, latest";
+    let shipped = "1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, latest";
     for (floor, admitted, fix) in [
         (
             "26.3",
-            "valid java targets: 26.3".to_owned(),
+            "valid java targets: 26.3, 26.4.1".to_owned(),
             "lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
         ),
         (
-            "26.3.1",
+            "26.4.2",
             format!(
                 "supported java targets: {shipped}; none meets every floor this build is held to"
             ),
@@ -1183,7 +1183,7 @@ fn a_theme_floor_past_the_stamp_is_refused_with_the_same_fix_after_its_own_note(
         [
             "error[E_VERSION_CAP]: s.crn:2:3: `theme t` requires version>=26.3 (target 1.21.4).",
             "  `theme t` declares it, and every scope that binds the theme inherits it",
-            "  valid java targets: 26.3",
+            "  valid java targets: 26.3, 26.4.1",
             "  fix: lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
             STAMP_NOTE,
         ],
@@ -1208,7 +1208,7 @@ fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_th
         [
             "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.21.60 \
              (target 1.21.40).",
-            "  valid bedrock targets: 1.21.60, 1.26.60",
+            "  valid bedrock targets: 1.21.60, 1.26.60, 1.26.70",
             "  fix: lower this floor to 1.21.40 or below, or save `s.mcstructure` at bedrock \
              1.21.60",
             "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
@@ -1221,7 +1221,7 @@ fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_th
         [
             "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.26.60 \
              (target 1.21.60).",
-            "  valid bedrock targets: 1.26.60",
+            "  valid bedrock targets: 1.26.60, 1.26.70",
             "  fix: lower this floor to 1.21.60 or below",
             "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
              bedrock 1.21.60, so its floors must admit that target",

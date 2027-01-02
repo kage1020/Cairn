@@ -393,6 +393,7 @@ fn a_value_only_a_later_versions_map_holds_is_unmapped_before_it() {
             mc_version: "1.21.60".to_owned(),
             reason: "its state map there is read from a Java release whose \
                      `minecraft:note_block` has no `instrument=trumpet`, which the map of 1.26.60 \
+                     and 1.26.70 \
                      holds"
                 .to_owned(),
         },

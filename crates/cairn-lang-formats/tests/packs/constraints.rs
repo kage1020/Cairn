@@ -118,7 +118,7 @@ fn a_bedrock_id_gives_the_faces_of_the_canonical_state_it_reads_as() {
         ],
     );
     let double = state("oak_double_slab", &[]);
-    for version in ["1.21.60", "1.26.60"] {
+    for version in ["1.21.60", "1.26.60", "1.26.70"] {
         let view = pinned(Edition::Bedrock, version);
         for (host, whole) in [
             (double.clone(), true),

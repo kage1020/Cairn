@@ -143,7 +143,7 @@ Beyond those lists and that sentence, no rule reads the prose. A row's descripti
 
 ## Branches and pull requests
 
-`canary` is the trunk. `main` is the branch releases are published from, and nothing is published from anywhere else. Once a month, the release workflow opens a promote-to-main PR from `canary`. Merging it opens the release PR on `main`, and merging that publishes `main`. The workflow then opens a PR that merges `main` back into `canary`, so `canary` carries every release commit and hotfix before the next promote.
+`canary` is the trunk. `main` is the branch releases are published from, and nothing is published from anywhere else. Once a month, the release workflow opens a promote-to-main PR from `canary`. Its description says whether the registry packs cover the current Java and Bedrock releases; when they do not, add the missing targets to `canary` before merging it, as the [developer guide's "The registry tables"](https://cairn.kage1020.com/development/#the-registry-tables) describes. Merging it opens the release PR on `main`, and merging that publishes `main`. The workflow then opens a PR that merges `main` back into `canary`, so `canary` carries every release commit and hotfix before the next promote.
 
 | Branch | Purpose |
 |---|---|

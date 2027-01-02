@@ -73,7 +73,7 @@ fn stonebrick_refusals(at: &str) -> String {
     use std::fmt::Write as _;
 
     let mut refusals = String::new();
-    for version in ["1.21.40", "1.21.60", "1.26.60"] {
+    for version in ["1.21.40", "1.21.60", "1.26.60", "1.26.70"] {
         write!(
             refusals,
             "note: bedrock {version} refuses this source\ns.crn:{at}: error[E_UNKNOWN_ID]: \
@@ -352,10 +352,10 @@ fn a_floor_below_the_range_is_no_conflict() {
          inferred range:            Java: 1.21.4 .. latest\n\
          edition portability:       Java: portable: 2  degraded: 0  unsupported: 0\n\
          respelled:                 Java: none\n\
-         buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)\n\
+         buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)\n\
          intended targets:          (none declared)\n\
          semantic-sensitive:        Java: (none)\n\
-         recommended test targets:  Java: 1.21.4, 26.3\n\
+         recommended test targets:  Java: 1.21.4, 26.4.1\n\
          verified target:           (no lock)\n",
         "the declared row and the inferred row side by side",
     );
@@ -387,7 +387,7 @@ fn a_floor_above_the_range_is_reported_and_the_report_completes() {
          inferred range:            Bedrock: 0.0 .. 1.21.0\n\
          edition portability:       Bedrock: portable: 2  degraded: 0  unsupported: 0\n\
          respelled:                 Bedrock: none\n\
-         buildable targets:         Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)\n\
+         buildable targets:         Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70 all refuse)\n\
          intended targets:          (none declared)\n\
          semantic-sensitive:        Bedrock: (none)\n\
          recommended test targets:  Bedrock: (none)\n\
@@ -427,6 +427,7 @@ fn a_floor_at_or_below_the_upper_edge_is_no_conflict() {
         assert_stream(
             &run.stderr,
             &[
+                (4, 16, "error", "E_UNKNOWN_ID"),
                 (4, 16, "error", "E_UNKNOWN_ID"),
                 (4, 16, "error", "E_UNKNOWN_ID"),
                 (4, 16, "error", "E_UNKNOWN_ID"),

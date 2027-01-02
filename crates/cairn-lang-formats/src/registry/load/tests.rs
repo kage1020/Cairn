@@ -808,13 +808,16 @@ fn targetable_rows_are_the_buildable_ones_in_data_version_order() {
         .into_iter()
         .map(|e| e.mc_version.as_str())
         .collect();
-    assert_eq!(java, ["1.20.4", "1.21", "1.21.4", "26.3"]);
+    assert_eq!(java, ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"]);
     let bedrock: Vec<&str> = builtin_pack(Edition::Bedrock)
         .targetable()
         .into_iter()
         .map(|e| e.mc_version.as_str())
         .collect();
-    assert_eq!(bedrock, ["1.21.0", "1.21.40", "1.21.60", "1.26.60"]);
+    assert_eq!(
+        bedrock,
+        ["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"]
+    );
 }
 
 #[test]
@@ -989,12 +992,13 @@ fn builtin_bedrock_resolves_known_targets_and_latest() {
     };
     let pack = load_builtin_pack(Edition::Bedrock).expect("builtin pack");
     // The block-state version each release's palette carries, whose revision is not the client
-    // build's, and which 1.26.60 shares with 1.21.60.
+    // build's, and which 1.26.60 and 1.26.70 share with 1.21.60.
     let expected = [
         ("1.21.0", version(1, 21, 0, 3)),
         ("1.21.40", version(1, 21, 40, 1)),
         ("1.21.60", version(1, 21, 60, 33)),
         ("1.26.60", version(1, 21, 60, 33)),
+        ("1.26.70", version(1, 21, 60, 33)),
     ];
     let targetable: Vec<&str> = pack
         .data_versions()
@@ -1024,8 +1028,8 @@ fn builtin_bedrock_resolves_known_targets_and_latest() {
         assert_eq!(t.block_version, block_version, "{mc_version}");
     }
     let latest = pack.resolve_bedrock_target("latest").expect("latest");
-    assert_eq!(latest.mc_version, "1.26.60");
-    assert_eq!(latest.order_key, version(1, 26, 60, 0));
+    assert_eq!(latest.mc_version, "1.26.70");
+    assert_eq!(latest.order_key, version(1, 26, 70, 0));
 }
 
 #[test]
@@ -2420,7 +2424,8 @@ fn a_pack_without_conductor_tables_cannot_say_whether_a_block_conducts() {
 fn a_bedrock_conductors_table_naming_a_block_its_state_map_lacks_is_refused() {
     let files = BuiltinFiles {
         conductors: r#"{ "schema_version": 1, "namespace": "minecraft", "rows": [
-            { "mc_versions": ["1.21.0", "1.21.40", "1.21.60", "1.26.60"], "ids": ["stone", "not_a_block"] }
+            { "mc_versions": ["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"],
+              "ids": ["stone", "not_a_block"] }
         ] }"#,
         ..BUILTIN_BEDROCK
     };

@@ -48,7 +48,9 @@ fn bedrock_builds_a_state_only_at_the_versions_whose_map_carries_it() {
     );
     assert_eq!(
         row("buildable targets:"),
-        Some("buildable targets:         Bedrock: 1.21.0, 1.21.60, 1.26.60 (1.21.40 refuses)"),
+        Some(
+            "buildable targets:         Bedrock: 1.21.0, 1.21.60, 1.26.60, 1.26.70 (1.21.40 refuses)"
+        ),
     );
     let refusal = stderr_of(&info)
         .split_once("note: bedrock 1.21.40 refuses this source\n")
@@ -59,7 +61,7 @@ fn bedrock_builds_a_state_only_at_the_versions_whose_map_carries_it() {
             "{path}:5:3: error[E_STATE_UNMAPPED]: `minecraft:cherry_wood[axis=x]` has no form at \
              bedrock 1.21.40: its palette does not declare the states GeyserMC maps \
              `minecraft:cherry_wood` to, so the pack carries no form for them\n  \
-             note: pass `--target` 1.21.0, 1.21.60 or 1.26.60, whose state maps carry these \
+             note: pass `--target` 1.21.0, 1.21.60, 1.26.60 or 1.26.70, whose state maps carry these \
              states, bind the material to a block bedrock 1.21.40 has a form for, or build for \
              the other edition\n\
              note: no lockfile at {path}.lock, so no target is verified; `cairn compile` writes \
@@ -73,8 +75,8 @@ fn bedrock_builds_a_state_only_at_the_versions_whose_map_carries_it() {
         axes["buildable_targets"],
         serde_json::json!([{
             "edition": "bedrock",
-            "buildable": ["1.21.0", "1.21.60", "1.26.60"],
-            "considered": ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
+            "buildable": ["1.21.0", "1.21.60", "1.26.60", "1.26.70"],
+            "considered": ["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"],
         }]),
     );
 
@@ -216,7 +218,7 @@ fn a_pair_several_versions_take_offers_one_of_them() {
         stderr.contains(
             "`minecraft:trial_spawner` has no state `ominous` at java 1.20.4; its states are \
              trial_spawner_state\n  \
-             note: `ominous=true` is valid at 1.21, 1.21.4, 26.3: pass one of them as \
+             note: `ominous=true` is valid at 1.21, 1.21.4, 26.3, 26.4.1: pass one of them as \
              `--target`, or correct the state literal to a state java 1.20.4 takes\n"
         ),
         "{stderr}",
@@ -309,7 +311,7 @@ fn a_bedrock_value_only_a_later_versions_map_reads_names_that_version() {
     );
     assert!(
         stderr.contains(
-            "\n  note: `instrument=trumpet` is valid at 1.26.60: pass that version as \
+            "\n  note: `instrument=trumpet` is valid at 1.26.60, 1.26.70: pass one of them as \
              `--target`, or correct the state literal to a value bedrock 1.21.60 takes\n"
         ),
         "{stderr}",

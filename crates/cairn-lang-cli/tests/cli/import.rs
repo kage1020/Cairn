@@ -202,8 +202,8 @@ fn a_file_import_cannot_read_or_stamp_is_refused_with_nothing_written() {
             1,
             format!(
                 "error: cannot import `{}`: the file was saved at DataVersion 9000, past every \
-                 java target this build ships (the newest is 26.3), so no target can check its \
-                 blocks. Fix: save it from 26.3 or older, or import it with a newer cairn\n",
+                 java target this build ships (the newest is 26.4.1), so no target can check its \
+                 blocks. Fix: save it from 26.4.1 or older, or import it with a newer cairn\n",
                 future.display()
             ),
         ),

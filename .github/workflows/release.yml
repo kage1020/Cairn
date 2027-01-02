@@ -65,11 +65,14 @@ jobs:
             echo "The promote PR #$existing is already open"
             exit 0
           fi
+          packs=$(python3 .github/scripts/pack_releases.py 2>&1) || true
           gh pr create \
             --base main \
             --head canary \
             --title "chore: promote canary to main" \
-            --body "Opened by release.yml. Merge it with a merge commit; release.yml then opens the release PR on main, and nothing is published until that PR merges."
+            --body "Opened by release.yml. Merge it with a merge commit; release.yml then opens the release PR on main, and nothing is published until that PR merges.
+
+          $packs"
 
   plan:
     name: Decide between publishing and the release PR

@@ -662,7 +662,7 @@ fn an_unshipped_target_is_reported_where_the_build_also_loses_a_scope() {
         let src = fixture(tmp.path(), source);
         let expected = format!(
             "{}error: unsupported java target `1.21.5`. did you mean `1.21.4`? supported \
-             targets: 1.20.4, 1.21, 1.21.4, 26.3, latest\n",
+             targets: 1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, latest\n",
             findings.replace("{src}", &src.display().to_string()),
         );
         let checked = cairn(

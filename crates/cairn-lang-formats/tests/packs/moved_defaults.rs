@@ -186,7 +186,7 @@ fn a_slot_bound_sign_or_banner_faces_the_way_a_sign_member_does_at_every_java_ta
         "@white_banner",
         "@oak_sign[rotation=4]",
     ]) + "  raw_block mat=minecraft:oak_sign at=0,1,0 origin=imported\n";
-    for version in ["1.21.4", "26.3"] {
+    for version in ["1.21.4", "26.3", "26.4.1"] {
         let out = lower_source(&source, Edition::Java, Some(version));
         assert_eq!(out.diagnostics, [], "{version}");
         let array = &out.structures["struct::s"];
@@ -217,7 +217,7 @@ fn a_slot_bound_sign_or_banner_faces_one_way_at_every_bedrock_target() {
         "@oak_hanging_sign",
         "@standing_banner",
     ]);
-    for version in ["1.21.60", "1.26.60"] {
+    for version in ["1.21.60", "1.26.60", "1.26.70"] {
         let out = lower_source(&source, Edition::Bedrock, Some(version));
         assert_eq!(out.diagnostics, [], "{version}");
         let target = resolve_bedrock_target(version).expect("a shipped target");

@@ -416,7 +416,7 @@ fn a_source_that_does_not_build_at_the_stamp_is_refused_before_comparing() {
     let run = diff_blocks(&[&artifact, &later]);
     let stderr = format!(
         "error[E_VERSION_CAP]: {}:2:1: this file requires version>=26.3 (target 1.21.4).\n  \
-         valid java targets: 26.3\n  \
+         valid java targets: 26.3, 26.4.1\n  \
          fix: lower this floor to 1.21.4 or below, or save `cottage.nbt` at java 26.3\n  \
          note: `cairn diff-blocks` builds the source at the stamp of `cottage.nbt`, java 1.21.4, \
          so its floors must admit that target\n",

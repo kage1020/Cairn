@@ -269,6 +269,12 @@ respells on the way to the new release, which an import reads an older file by, 
 fail while an older target's block has none. The pack hash moves with every table, so the
 `builtin_*_pack_hash` snapshots in `cairn-lang-formats` move too.
 
+`.github/scripts/pack_releases.py` compares both packs with the releases Mojang lists. It fails when
+a release since an edition's first row has no row in `data_versions.json`, or when `latest` is not
+the newest one. The `Minecraft` workflow runs it weekly, and the release workflow writes what it
+says into the promote-to-main PR. A release that no target needs gets a row with `"targetable":
+false`, unless it is the newest.
+
 The constraint catalog, `registry-data/constraints.json`, is written by hand for both editions
 ([Lint §11.4](/spec/lint/#114-constraint-catalog)), and no script regenerates it. Its loader refuses
 an id no Java version's `blocks.json` declares and a state value none gives the block, so a renamed
