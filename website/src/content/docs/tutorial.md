@@ -296,6 +296,20 @@ joins two ports with a walkway.
 **The 48³ structure-block limit dissolves.** A village too large for one structure block is
 several `def`s composed on a `site`.
 
+The compile writes a structure file for each building and each walkway, and ends with the commands
+that place them from one spot. On Java, `cairn install` puts those commands in a function, so the
+village is built at once. Compile the village for the release that saved the world, and install its
+files with the lockfile beside the source:
+
+```sh
+cairn compile examples/village.crn --edition java --target 1.21.4 --out village
+cairn install village/*.nbt --lock examples/village.crn.lock --world ~/.minecraft/saves/MyWorld
+```
+
+In the game, stand where the village is to start and run `/reload`, then `/function
+minecraft:hamlet`. On Bedrock, put the files in a behavior pack's `structures` folder and run the
+`/structure load` commands the compile prints.
+
 Read on: [Components, Editing, and Multi-building](/spec/components-editing-sites/).
 
 ## Where to go next

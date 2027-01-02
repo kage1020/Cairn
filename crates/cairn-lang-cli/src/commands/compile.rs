@@ -28,6 +28,7 @@ use crate::lockfile::{report_previous_target, sensitive_members};
 use crate::name_case::NameCase;
 use crate::pipeline::load_and_lower;
 use crate::report::{path_span, report_diagnostics, report_run_level};
+use crate::site_commands::report_site_commands;
 use crate::staging::Kind;
 
 pub(crate) fn run_compile(
@@ -203,6 +204,7 @@ fn check_and_write(
     // A lock can share an entry with an artifact only inside `--out`, so `--out` alone is probed.
     let case = NameCase::of_dir(out_dir);
     let backend = Backend::new(target, structure_format);
+    let placed_by_command = matches!(backend, Backend::PerArray(_));
     let prepared = match prepare_artifacts(block_ir, backend, out_dir, case) {
         Ok(p) => p,
         Err(PrepareRefusal::Collision(collision)) => {
@@ -232,7 +234,15 @@ fn check_and_write(
         target,
         &sensitive_members(block_ir, edition, target),
     );
-    write_artifacts_and_lock(&prepared, source, block_ir, edition, target, lock_path)
+    match write_artifacts_and_lock(&prepared, source, block_ir, edition, target, lock_path) {
+        Ok(lockfile) => {
+            if placed_by_command {
+                report_site_commands(&lockfile, lock_path);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(code) => code,
+    }
 }
 
 #[cfg(test)]

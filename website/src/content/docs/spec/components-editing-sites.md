@@ -626,3 +626,21 @@ adds a note to `E_PARTIAL_BUILD` and one to the count of scopes that did not low
 | `W_WALKWAY_BLOCKED` | No unobstructed route exists; the row falls back to the straight L and the rest of the strip still lays. When every cell of the straight L overlaps a placement, or the straight L alone is past the router's search-area cap, nothing is laid and the walkway is lost. |
 | `W_DUPLICATE_WALKWAY` | The same two ports, in either order, already have a walkway laid in this site; the duplicate row is dropped. |
 | `W_INVALID_WALKWAY_IDENT` | A site, place or port id cannot be carried in the walkway's name ([Lint](/spec/lint/)); the row is dropped. |
+
+### 9.3.6 Placing a site
+
+A site is built by placing each of its structure files at the origin its lockfile records, from one
+spot: the point `at=origin` names. An origin is the low corner of the file, so a building whose
+circuit lies under its floor is placed that many blocks lower, and its floor meets its neighbours'.
+Placements go before walkways: a strip that joins upper floors crosses the cells under the eaves,
+which a placement's file writes as air above the ground row.
+
+`cairn compile` ends with these commands for each site it writes as one file per placement:
+`/place template minecraft:home2 ~15 ~ ~` on Java, and on Bedrock
+`/structure load "mystructure:home2" ~15 ~ ~`, the name a file has in the root of a behavior pack's
+`structures` folder. Run in the order printed, from one spot, they build the site. On Java a file
+whose name is no structure id the game loads is listed with its offset alone.
+
+`cairn install` with `--lock` installs the same commands as one Java function ([Versioning and
+Editions §10.7](/spec/versioning-editions/#installing-a-site)). A `.litematic` holds the whole site,
+and each `.schem` carries its offset, so neither needs them.

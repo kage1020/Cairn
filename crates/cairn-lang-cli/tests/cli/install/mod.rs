@@ -1,9 +1,11 @@
 //! `cairn install`: structure files placed in a world folder, each held to the world's version,
-//! and the worlds, files and ids it refuses before writing anything.
+//! the worlds, files and ids it refuses before writing anything, and the function that places a
+//! site.
 
 mod cross_version;
 mod files;
 mod ids;
+mod site;
 mod world;
 
 use std::fs;

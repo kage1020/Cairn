@@ -2053,6 +2053,29 @@ releases ([§10.1](#101-the-target-is-a-compile-time-parameter)), so it cannot s
 structure is newer than a world. A `.mcstructure` reaches a Bedrock world through a behavior pack's
 `structures` folder, which `/structure load` reads.
 
+#### Installing a site
+
+With `--lock LOCK`, the lockfile the site's structure files were written with, the run also installs
+a function for each site the lock records. The function `<namespace>:<site>` holds one `place
+template` line for each of the site's files, placements before walkways, each at the origin the lock
+records, relative to where the function is run ([Components
+§9.3.6](/spec/components-editing-sites/#936-placing-a-site)). `/reload` loads it into an open world,
+and `/function <namespace>:<site>` builds the site. The game places no structure in chunks it has
+not loaded, so the chunks of a site wider than the view distance are loaded first, as `/forceload
+add` does.
+
+Functions are kept in a data pack named `cairn`: `datapacks/cairn/data/<namespace>/function/` in a
+world saved at `DataVersion` 3946 (24w21a) or later, and `functions/` in one saved before. Its
+`pack.mcmeta` is written when the pack is not there, and left as it is when it is.
+
+Every structure file of every site the lock records has to be given to the run, each spanning the
+blocks the lock records for it. A file missing, or one of another size, is `E_SITE_FILE_MISMATCH`,
+since the positions are those of another build. A lock that is missing or cannot be read is
+`E_LOCK_UNREADABLE`, and `--lock` with the lock of a source that has no `site` is refused as a
+misuse. A site whose name is no id the game loads is `E_INVALID_STRUCTURE_ID`. The function's path
+is held to the rules a structure's is, and the files, the functions and the pack are written
+together or not at all.
+
 Not every build needs to be edition-portable. The compiler's job is to state what breaks
 portability.
 
