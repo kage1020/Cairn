@@ -1,5 +1,6 @@
-//! How the `walls`, `roof` and imported raw members of a paint set size its volume.
+//! How the `walls`, `roof`, `floor` and imported raw members of a paint set size its volume.
 
+use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
 use crate::intent::{Member, MemberRole};
 use crate::resolve::ScopeResolution;
@@ -8,28 +9,29 @@ use crate::block_array::args::{diag_invalid_member, nonneg_int_or_ignore};
 use crate::block_array::material::TargetRegistry;
 
 use super::members::member_will_paint;
-use super::repeat::{HighestImport, Repeats, highest_import};
+use super::repeat::{HighestMember, Repeats, highest_member};
 use super::roof_kind::{roof_draws, roof_rise};
 use super::written::height_value;
 
-/// The roofs and imported raw member that widen or raise a body's extent past its `size=` and
-/// walls (`spec/compilation` "Level grouping and volume derivation").
+/// The roofs, and the floor or imported raw member, that widen or raise a body's extent past its
+/// `size=` and walls (`spec/compilation` "Level grouping and volume derivation").
 pub(super) struct Raisers<'a> {
     /// The roof with the largest `overhang=`, and that overhang, `None` when no roof overhangs.
     pub(super) widest: Option<(&'a Member, u32)>,
     /// The roof that rises most over the walls, and its rise, `None` when no roof rises.
     pub(super) tallest: Option<(&'a Member, u32)>,
-    /// The imported raw member whose rows reach highest.
-    pub(super) highest: Option<HighestImport<'a>>,
+    /// The floor or imported raw member whose rows reach highest.
+    pub(super) highest: Option<HighestMember<'a>>,
 }
 
 impl<'a> Raisers<'a> {
-    /// The raisers of `flattened` on an `interior_w` by `interior_h` interior, reporting an
-    /// unreadable `overhang=` on every roof.
+    /// The raisers of `flattened` on an `interior_w` by `interior_h` interior, `paints` saying which
+    /// members' material resolves, reporting an unreadable `overhang=` on every roof.
     pub(super) fn of(
         flattened: &[(u32, &'a Member)],
         repeats: &Repeats,
         (interior_w, interior_h): (u32, u32),
+        paints: impl Fn(&Member) -> bool,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
         let widest = widest_roof(flattened, diagnostics);
@@ -38,7 +40,7 @@ impl<'a> Raisers<'a> {
             widest: widest.filter(|&(_, overhang)| overhang > 0),
             tallest: tallest_roof(flattened, interior_w, interior_h, overhang)
                 .filter(|&(_, rise)| rise > 0),
-            highest: highest_import(flattened, repeats),
+            highest: highest_member(flattened, repeats, paints),
         }
     }
 
@@ -52,9 +54,10 @@ impl<'a> Raisers<'a> {
         self.tallest.map_or(0, |(_, rise)| rise)
     }
 
-    /// The `y` extent the imported raw members reach, saturating at `u32::MAX`, `0` with none.
-    pub(super) fn imported(&self) -> u32 {
-        self.highest.map_or(0, HighestImport::extent)
+    /// The `y` extent the floors and imported raw members reach, saturating at `u32::MAX`, `0` with
+    /// none.
+    pub(super) fn built(&self) -> u32 {
+        self.highest.map_or(0, HighestMember::extent)
     }
 }
 
@@ -103,6 +106,23 @@ pub(super) fn tallest_walls<'a>(
         } else {
             tallest
         }
+    })
+}
+
+/// Whether walls of `flattened` that end at row `wall_top` carry on up to the roof.
+pub(super) fn walls_rise_to_roof<'a>(
+    flattened: &'a [(u32, &'a Member)],
+    scope: Option<&'a ScopeResolution>,
+    registry: Option<&'a dyn TargetRegistry>,
+    theme_missing: bool,
+    wall_top: u32,
+) -> bool {
+    painting_wall_members(flattened, scope, registry, theme_missing).any(|(member, y_offset, h)| {
+        y_offset.saturating_add(h) == wall_top
+            && matches!(
+                member.arguments.get("to_roof").map(|raw| &raw.value.kind),
+                Some(ValueKind::Bool(true))
+            )
     })
 }
 

@@ -719,9 +719,10 @@ the scope lowers, and the finding names what is missing from it. In a struct bod
 things, and in none of them does the member's own line keep it from being built. A member another
 member keeps out: a `door` or `window` in a course whose `walls` paint nothing or beside `walls`
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
-whose line writes what the pass does not lower yet: a `floor` or `roof` under a raised `level`, a
-`window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
-whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
+whose line writes what the pass does not lower yet: a `roof` over a lower storey
+([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), a `window`
+with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate` whose slot
+binds a pressure plate's state literal. And part of a member that is built: the mirror of
 a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
 door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
 `cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block, or
@@ -1532,8 +1533,8 @@ the same line is repaired only costs the author another compile. The note says w
 happened: what the default did to a member that is built; that the member is not built either way,
 and the refusal beside it is why; or that the member is left out instead of taking the default, and
 the deferral beside it is the one the value caused. A member dropped before its arguments are read
-is the exception today: a `roof` under a raised `level` has only its `kind=` and `slope_to=` read,
-for its refusal, so its other values are not reported beside the drop. Most values are read only
+is the exception today: a `roof` over a lower storey has only its `kind=` and `slope_to=` read, for
+its refusal, so its other values are not reported beside the drop. Most values are read only
 during block-array lowering, and an unreadable one needs no target, so a `cairn check` with no
 `--target` and the language server report it as a pinned check does.
 

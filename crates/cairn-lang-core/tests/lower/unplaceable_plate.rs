@@ -646,10 +646,12 @@ fn a_plate_its_own_line_puts_nowhere_is_refused_though_the_walls_paint_nothing()
 }
 
 #[test]
-fn a_plate_outside_an_overhang_a_level_scoped_roof_does_not_draw_only_defers() {
+fn a_plate_outside_the_overhang_of_a_roof_over_a_lower_storey_only_defers() {
     let roof = "roof kind=flat mat_slot=wall overhang=1";
     let line = "pressure_plate at=front.outside offset=2 y=1";
-    let src = walled(&format!("level y=3\n    {roof}\n  {line}"));
+    let src = walled(&format!(
+        "roof kind=flat mat_slot=wall\n  level y=3\n    {roof}\n  {line}"
+    ));
     let out = lowered(&src);
     let found = findings(&src, &out);
     assert_eq!(

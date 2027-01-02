@@ -12,7 +12,7 @@ const REFUSED: &str = "@cairn 2026.06\n\nstruct hut size=3x3\n  foo\n  bar\n";
 
 /// A source that builds with one warning.
 const WARNS: &str = "theme t:\n  slot floor -> @spruce_planks\n\n\
-                     struct s size=2x2\n  floor mat_slot=floor\n  level y=1\n    roof kind=flat\n";
+                     struct s size=2x2\n  roof kind=flat\n  level y=1\n    roof kind=flat\n";
 
 /// `cairn argv` run in `dir`, with stdout and stderr as given.
 fn run_in(dir: &Path, argv: &[&std::ffi::OsStr], stdout: Stdio, stderr: Stdio) -> Output {

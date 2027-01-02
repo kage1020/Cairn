@@ -31,13 +31,15 @@ use super::door::{doors_holding, hang_doors};
 use super::fill::pour_fluids;
 use super::frame::lay_frames;
 use super::hanging::refuse_taken_frame_cells;
-use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
+use super::members::{
+    MemberDisposition, StructCtx, flatten_members, member_disposition, member_will_paint,
+};
 use super::overlong::{KeptByMember, overlong_strings};
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
 use super::place::reads_a_slot;
 use super::repeat::is_imported;
-use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
+use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls, walls_rise_to_roof};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{Written, written_members};
 
@@ -111,15 +113,21 @@ pub(super) fn lower_body_to_block_array<'a>(
             body.header_span,
         ));
     }
-    let raisers = Raisers::of(&flattened, &repeats, (interior_w, interior_h), diagnostics);
-    let (overhang, roof_extra, imported) = (raisers.overhang(), raisers.rise(), raisers.imported());
+    let raisers = Raisers::of(
+        &flattened,
+        &repeats,
+        (interior_w, interior_h),
+        |member| member_will_paint(member, scope, registry, theme_missing),
+        diagnostics,
+    );
+    let (overhang, roof_extra, built) = (raisers.overhang(), raisers.rise(), raisers.built());
     // One walk over the walls, read twice, so the volume and the carve see one list.
     let painting_walls: Vec<(u32, u32)> =
         painting_walls(&flattened, scope, registry, theme_missing).collect();
     let max_wall_top = max_wall_top(&painting_walls);
     let wall_column = WallColumn::from_walls(painting_walls.iter().copied());
     let height = 1u32.saturating_add(max_wall_top).saturating_add(roof_extra);
-    let dims = body_dims(interior_w, interior_h, overhang, height.max(imported));
+    let dims = body_dims(interior_w, interior_h, overhang, height.max(built));
     if !dims.fits_volume_budget() {
         let walls = tallest_walls(&flattened, scope, registry, theme_missing);
         diagnostics.push(diag_structure_too_large(&body, &raisers, walls));
@@ -141,7 +149,8 @@ pub(super) fn lower_body_to_block_array<'a>(
         rise: roof_extra,
         wall_column,
         painting_walls,
-        written: Written::of(&written_members, interior_w, interior_h).raised_to(imported),
+        walls_rise: walls_rise_to_roof(&flattened, scope, registry, theme_missing, max_wall_top),
+        written: Written::of(&written_members, interior_w, interior_h).raised_to(built),
         patched,
         repeats,
         openings: openings_of(&flattened),
@@ -961,22 +970,27 @@ fn height_of(
     let wall_top = walls.map_or(0, |(_, y_offset, h)| u128::from(y_offset) + u128::from(h));
     let rise = raisers.tallest;
     let built = 1 + wall_top + rise.map_or(0, |(_, rise)| u128::from(rise));
-    if let Some(raw) = raisers.highest.filter(|raw| raw.rows > built) {
-        let row = raw.rows - 1;
-        let names = if raw.repeat.reach().1 > 0 {
+    if let Some(highest) = raisers.highest.filter(|highest| highest.rows > built) {
+        let row = highest.rows - 1;
+        let names = if matches!(highest.member.role, MemberRole::Floor) {
+            format!("this floor lies on row {row}")
+        } else if highest.repeat.reach().1 > 0 {
             format!(
                 "the last of this imported raw member's {} lands on row {row}",
-                raw.repeat.copies(),
+                highest.repeat.copies(),
             )
         } else {
             format!("this imported raw member names row {row}")
         };
-        let level = match raw.y_offset {
+        let level = match highest.y_offset {
             0 => String::new(),
             y => format!(", counting `level y={y}`"),
         };
-        let note = at(raw.member, format!("Y is {}, as {names}{level}", raw.rows));
-        return (raw.rows, vec![note]);
+        let note = at(
+            highest.member,
+            format!("Y is {}, as {names}{level}", highest.rows),
+        );
+        return (highest.rows, vec![note]);
     }
     let notes = match (walls, rise) {
         (Some((walls, y_offset, h)), rise) => {

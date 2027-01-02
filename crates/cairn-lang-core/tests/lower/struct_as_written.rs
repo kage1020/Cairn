@@ -24,10 +24,13 @@ fn primaries<'a>(found: &[Finding<'a>]) -> Vec<(DiagnosticCode, &'a str, &'a str
 }
 
 #[test]
-fn an_eave_stair_at_the_rise_of_a_roof_under_a_raised_level_waits_on_that_roof() {
+fn an_eave_stair_at_the_rise_of_a_roof_over_a_lower_storey_waits_on_that_roof() {
     let roof = "roof kind=gable mat_slot=roof overhang=1";
     let stair = "stair kind=stairs mat_slot=roof side=front y=4";
-    let src = walled("9x9", &format!("level id=up y=1\n    {roof}\n  {stair}"));
+    let src = walled(
+        "9x9",
+        &format!("roof kind=flat mat_slot=roof\n  level id=up y=1\n    {roof}\n  {stair}"),
+    );
     let out = lowered(&src);
     let found = findings(&src, &out);
     assert_eq!(
@@ -36,7 +39,7 @@ fn an_eave_stair_at_the_rise_of_a_roof_under_a_raised_level_waits_on_that_roof()
             (
                 DiagnosticCode::DeferredMember,
                 roof,
-                "level-scoped `roof` is not yet supported",
+                "a `roof` over a lower storey is not yet supported",
             ),
             (
                 DiagnosticCode::DeferredMember,
@@ -50,7 +53,7 @@ fn an_eave_stair_at_the_rise_of_a_roof_under_a_raised_level_waits_on_that_roof()
 }
 
 #[test]
-fn a_member_beside_a_roof_under_a_raised_level_waits_on_the_rows_that_roof_would_add() {
+fn a_member_beside_a_roof_over_a_lower_storey_waits_on_the_rows_that_roof_would_add() {
     let stair = "stair kind=stairs side=front y=5 mat_slot=roof";
     let plate = "pressure_plate at=front.outside y=5";
     let src = walled(

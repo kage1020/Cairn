@@ -605,19 +605,9 @@ fn a_lower_course_in_a_struct_with_no_roof_reports_the_missing_roof() {
 
 #[test]
 fn a_roof_that_draws_nothing_is_the_only_finding() {
-    for (roof, code) in [
-        (
-            "  roof  kind=dome mat_slot=roof\n",
-            DiagnosticCode::InvalidMember,
-        ),
-        (
-            "  roof  kind=shed mat_slot=roof\n",
-            DiagnosticCode::InvalidMember,
-        ),
-        (
-            "  level y=2\n    roof  kind=gable mat_slot=roof\n",
-            DiagnosticCode::DeferredMember,
-        ),
+    for roof in [
+        "  roof  kind=dome mat_slot=roof\n",
+        "  roof  kind=shed mat_slot=roof\n",
     ] {
         let body = |walls: &str| {
             format!(
@@ -631,7 +621,7 @@ fn a_roof_that_draws_nothing_is_the_only_finding() {
         assert_eq!(summary(&with), summary(&without), "{roof}");
         assert_eq!(
             with.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
-            [code],
+            [DiagnosticCode::InvalidMember],
             "{roof}",
         );
     }

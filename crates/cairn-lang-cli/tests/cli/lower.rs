@@ -379,13 +379,13 @@ fn past_92_blocks_the_ascii_slice_widens_every_cell_to_keep_each_glyph_its_own()
 
 #[test]
 fn deferred_member_warnings_print_to_stderr() {
-    // Lowering has no roof under a raised `level`, so it defers.
+    // A struct has one roof, so the one over the lower storey defers.
     let source = concat!(
         "theme t:\n",
         "  slot floor -> @spruce_planks\n",
         "\n",
         "struct s size=2x2\n",
-        "  floor mat_slot=floor\n",
+        "  roof kind=flat\n",
         "  level y=1\n",
         "    roof kind=flat\n",
     );
@@ -397,7 +397,7 @@ fn deferred_member_warnings_print_to_stderr() {
     assert_eq!(out.status.code(), Some(0), "stderr={stderr}");
     assert_stream(&stderr, &[(7, 5, "warning", "W_DEFERRED_MEMBER")]);
     assert!(
-        stderr.contains("level-scoped `roof` is not yet supported"),
+        stderr.contains("a `roof` over a lower storey is not yet supported"),
         "the deferred primary should name what is not lowered, stderr={stderr}",
     );
 }

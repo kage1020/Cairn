@@ -269,9 +269,9 @@ pub(super) fn origin_refusal(member: &Member) -> Option<Diagnostic> {
     ))
 }
 
-/// The imported raw member whose rows reach highest.
+/// The member whose rows reach highest of those [`highest_member`] reads.
 #[derive(Clone, Copy)]
-pub(super) struct HighestImport<'a> {
+pub(super) struct HighestMember<'a> {
     pub(super) member: &'a Member,
     /// The offset of the `level` it is written under, `0` in the body.
     pub(super) y_offset: u32,
@@ -280,43 +280,36 @@ pub(super) struct HighestImport<'a> {
     pub(super) repeat: Repeat,
 }
 
-impl HighestImport<'_> {
+impl HighestMember<'_> {
     /// The `y` extent it reaches, saturating at `u32::MAX`.
     pub(super) fn extent(self) -> u32 {
         u32::try_from(self.rows).unwrap_or(u32::MAX)
     }
 }
 
-/// The imported raw member of `flattened` whose rows reach highest with every copy, the first of
-/// a tie, or `None` with none.
-pub(super) fn highest_import<'a>(
+/// The member of `flattened` whose rows reach highest with every copy, of the floors `paints` says
+/// are painted and the imported raw members, the first of a tie, or `None` with none.
+pub(super) fn highest_member<'a>(
     flattened: &[(u32, &'a Member)],
     repeats: &Repeats,
-) -> Option<HighestImport<'a>> {
+    paints: impl Fn(&Member) -> bool,
+) -> Option<HighestMember<'a>> {
     flattened
         .iter()
-        .filter(|(_, member)| member.role.is_repeatable() && is_imported(member))
         .filter_map(|&(y_offset, member)| {
-            let keys: &[&str] = match member.role {
-                MemberRole::RawBlock => &["at"],
-                _ => &["from", "to"],
+            let top = match member.role {
+                MemberRole::Floor if paints(member) => 0,
+                MemberRole::RawBlock if is_imported(member) => top_row(member, &["at"])?,
+                MemberRole::RawFill if is_imported(member) => top_row(member, &["from", "to"])?,
+                _ => return None,
             };
-            let top = keys
-                .iter()
-                .map(|key| match member.arguments.get(*key)?.value.kind {
-                    ValueKind::Coord { y, .. } => Some(y),
-                    _ => None,
-                })
-                .collect::<Option<Vec<u64>>>()?
-                .into_iter()
-                .max()?;
             let repeat = repeats
                 .get(&member.span.start)
                 .copied()
                 .unwrap_or(Repeat::ONCE);
             // A row and its copies' reach can pass `u64`.
             let rows = u128::from(top) + u128::from(repeat.reach().1) + u128::from(y_offset) + 1;
-            Some(HighestImport {
+            Some(HighestMember {
                 member,
                 y_offset,
                 rows,
@@ -330,4 +323,16 @@ pub(super) fn highest_import<'a>(
                 highest
             }
         })
+}
+
+/// The highest `y` of the cells `member` writes at `keys`, or `None` when one does not read.
+fn top_row(member: &Member, keys: &[&str]) -> Option<u64> {
+    keys.iter()
+        .map(|key| match member.arguments.get(*key)?.value.kind {
+            ValueKind::Coord { y, .. } => Some(y),
+            _ => None,
+        })
+        .collect::<Option<Vec<u64>>>()?
+        .into_iter()
+        .max()
 }

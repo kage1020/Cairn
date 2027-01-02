@@ -122,8 +122,8 @@ impl Written {
 }
 
 impl Written {
-    /// The struct with its height and reach raised to at least `rows`, the `y` extent its imported
-    /// raw members reach (`spec/materials-themes` "Raw blocks").
+    /// The struct with its height and reach raised to at least `rows`, the `y` extent its floors and
+    /// imported raw members reach (`spec/compilation` "Level grouping and volume derivation").
     pub(super) fn raised_to(self, rows: u32) -> Self {
         Self {
             height: self.height.max(rows),
