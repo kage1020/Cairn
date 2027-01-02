@@ -127,7 +127,7 @@ tree-sitter の文法は、3 つの点で既知の例外です。1 つ目に、�
 
 `y=N` がまとめられた各メンバーにとって何を意味するかは、[コンパイルモデル §4.7](/ja/spec/compilation/#47-level-によるまとまりと体積の導出) で定めています。
 
-**本体がどのキーワードを受け付けるか** も、同じ区別に従います。`struct` / `def` の本体は 1 棟の建物の形を記述します (`floor`、`walls`、`fill`、`door`、`window`、`roof`、`stair`、`beam`、`column`、`arch`、`level`、`pressure_plate`、`lever`、`button`、`daylight`、`observer`、`lamp`、`piston`、`dispenser`、`chest`、`trapdoor`、`note_block`、`sign`、`bed`、`painting`、`item_frame`、`armor_stand`、`villager`、`trade`、`text_display`、`block_display`、`item_display`、`hologram`、`spawn`、`repeater`、`comparator`、`redstone_torch`、`redstone_dust`、`circuit`、`raw_block`、`raw_fill`、`raw_repeat`、`place`)。`site` の本体は配置を記述します (`place`、`connect`)。`place` はどちらでも読み、`struct` / `def` の本体ではその中に `def` を組み立てます ([コンポーネント・編集・複数建築 §9.1.1](/ja/spec/components-editing-sites/#911-本体に置く-def))。キーワードの表はグローバルなので、ほかのキーワードをもう一方の本体に書いても、パースも分類も通ってしまい、そのうえでどこにも使われません。これが `E_MISPLACED_MEMBER` で、問題の行で 1 回だけ報告し、その下にインデントした行もまとめて捨てます。`level` は `struct` / `def` の本体のほかのメンバーをまとめますが、スコープ全体にわたって領域を確保する `circuit` 行はまとめません。`level` の下に書いた `circuit` 行もどこにも使われず、その行で `E_MISPLACED_MEMBER` になります ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。
+**本体がどのキーワードを受け付けるか** も、同じ区別に従います。`struct` / `def` の本体は 1 棟の建物の形を記述します (`floor`、`walls`、`fill`、`door`、`window`、`roof`、`stair`、`beam`、`column`、`arch`、`staircase`、`ladder`、`level`、`pressure_plate`、`lever`、`button`、`daylight`、`observer`、`lamp`、`piston`、`dispenser`、`chest`、`trapdoor`、`note_block`、`sign`、`bed`、`painting`、`item_frame`、`armor_stand`、`villager`、`trade`、`text_display`、`block_display`、`item_display`、`hologram`、`spawn`、`repeater`、`comparator`、`redstone_torch`、`redstone_dust`、`circuit`、`raw_block`、`raw_fill`、`raw_repeat`、`place`)。`site` の本体は配置を記述します (`place`、`connect`)。`place` はどちらでも読み、`struct` / `def` の本体ではその中に `def` を組み立てます ([コンポーネント・編集・複数建築 §9.1.1](/ja/spec/components-editing-sites/#911-本体に置く-def))。キーワードの表はグローバルなので、ほかのキーワードをもう一方の本体に書いても、パースも分類も通ってしまい、そのうえでどこにも使われません。これが `E_MISPLACED_MEMBER` で、問題の行で 1 回だけ報告し、その下にインデントした行もまとめて捨てます。`level` は `struct` / `def` の本体のほかのメンバーをまとめますが、スコープ全体にわたって領域を確保する `circuit` 行はまとめません。`level` の下に書いた `circuit` 行もどこにも使われず、その行で `E_MISPLACED_MEMBER` になります ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。
 
 `logic` と `assert` の行はメンバーではないので、この規則は適用されません。`logic` の行は、どちらの本体にあってもレッドストーンの合成が読みます。`assert` の行については、それ自身の形と、名指す信号を検査します。真理値表は `cairn check` が検査し ([リテラルと区切り](#511-リテラルと区切り))、名指す信号はレッドストーンの合成が解決します (`E_LOGIC_UNBOUND_SIGNAL`)。レイテンシの上限は敷いた回路に沿って数え、`truth` と `always` はその回路を動かして検査します ([レッドストーン §14.7](/ja/spec/redstone/#147-検証))。
 
@@ -335,6 +335,15 @@ window side=mid offset=0 y=2 size=1x1                # x の小さい側の端�
   - **`axis=`。** アーチが渡る軸で、`x` か `z` です。箱の `x` と `z` のうち長い辺の代わりに使います。
   - **`repeat=`。** 連続して切り抜くアーチの数で、最初のアーチも数えます。
   - **`step=`。** 各アーチが 1 つ前のアーチからどれだけ離れているかで、座標の組です。
+- **`staircase`。** 壁の内側に沿って `level` まで登る階段で、途中の床を切り抜きます。[ブロックステート §6.1](/ja/spec/blockstate/#61-既定では導出し上書きで昇格する) を参照してください。
+  - **`at=`。** 沿って登る壁で、`inside.<side>` です。
+  - **`offset=`。** 最初の段が並ぶ壁の列です。
+  - **`facing=`。** 外から見て壁のどちらの端へ登るかで、`right` か `left` です。
+  - **`to_level=`。** 登る先の `level` の `id=` で、なければすぐ上の level です。
+- **`ladder`。** 壁の内側に掛けて `level` まで登るはしごで、途中の床を切り抜きます。[ブロックステート §6.1](/ja/spec/blockstate/#61-既定では導出し上書きで昇格する) を参照してください。
+  - **`at=`。** 掛ける壁で、`inside.<side>` です。
+  - **`offset=`。** 掛ける壁の列です。
+  - **`to_level=`。** 登る先の `level` の `id=` で、なければすぐ上の level です。
 - **`level`。** 配下のメンバーをまとめ、そのすべてを基準面から `y=` 段上に持ち上げます。[コンパイルモデル §4.7](/ja/spec/compilation/#47-level-によるまとまりと体積の導出) を参照してください。
   - **`y=`。** メンバーを基準面から何段上に立てるかです。
 - **`pressure_plate`。** 壁のそばに置く感圧板で、センサーです。[レッドストーン §14.2](/ja/spec/redstone/#142-信号バインディング) を参照してください。

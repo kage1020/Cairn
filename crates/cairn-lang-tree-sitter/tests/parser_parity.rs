@@ -539,6 +539,11 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Accept,
     ),
     (
+        "ways_up_between_levels",
+        "struct s size=9x7\n  staircase at=inside.back offset=1 facing=left to_level=up\n  ladder at=inside.left offset=3\n",
+        Accept,
+    ),
+    (
         "window_arched",
         "struct s size=9x3\n  window side=front y=1 offset=2 size=3x2 shape=arch\n",
         Accept,

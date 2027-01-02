@@ -345,6 +345,7 @@ under the base plane raises them with the struct ([Redstone
 | `painting` | its bottom-left cell | every cell it covers | the face it hangs on |
 | `fill`, `raw_fill` | the low corner of its box | the box `from=` and `to=` span | none |
 | `column`, `arch` | the low corner of its first copy | the box from its first copy to its last | none |
+| `staircase`, `ladder` | its first step | the box from its first step to its last | the face of the wall it climbs along |
 | `place` in a body | the low corner of its turned footprint, on its lowest row | the box around every cell its def's `fill` lines name, turned | the face of its wall it stands by, none at a coordinate triple |
 | `circuit` | the low corner of its box | every layer it reserves | none |
 

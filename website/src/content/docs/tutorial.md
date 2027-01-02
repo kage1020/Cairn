@@ -77,7 +77,7 @@ panes' connections: each pane joins the wall on either side of it.
 ## 2. Abstract materials and levels
 
 [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) adds
-three ideas to the same shape.
+four ideas to the same shape.
 
 ```
 theme keep_dark:
@@ -93,8 +93,10 @@ struct keep size=11x9
 
   level id=floor1 y=0
     ...
+    staircase id=flight at=inside.back offset=2
 
   level id=floor2 y=5
+    floor  id=boards mat_slot=floor
     walls  id=upper class=outer mat_slot=wall height=4
     window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
@@ -106,6 +108,12 @@ choice a theme may resolve to oak or birch depending on the target.
 
 **`level y=5` gives the upper floor its own `y=0`.** The second-floor window stays at `y=2` from its
 own floor rather than from the ground.
+
+**A `staircase` climbs to the next level.** Its first step stands at `offset=2` along the inside of
+the back wall, and the rest follow along that wall, one column and one row at a time, until they are
+level with the floor above. The compiler cuts the hole in that floor. Where there is no room for a
+flight, a `ladder` takes one column, as in
+[`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn).
 
 **Writing a blockstate promotes it to intent.** The `stair id=eave` line writes `half=top facing=out
 shape=outer_left` explicitly, so those values are now yours, not the compiler's. The rule is "derive

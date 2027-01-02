@@ -58,7 +58,7 @@ cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
 
 ## 2. 抽象マテリアルと階
 
-[`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) は、同じような形に 3 つの考え方を加えます。
+[`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) は、同じような形に 4 つの考え方を加えます。
 
 ```
 theme keep_dark:
@@ -74,8 +74,10 @@ struct keep size=11x9
 
   level id=floor1 y=0
     ...
+    staircase id=flight at=inside.back offset=2
 
   level id=floor2 y=5
+    floor  id=boards mat_slot=floor
     walls  id=upper class=outer mat_slot=wall height=4
     window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
@@ -84,6 +86,8 @@ struct keep size=11x9
 **トークンには 2 種類あります。** `@oak_planks` は *正規ブロックトークン* です。特定のブロックを意味し、黙って別のブロックにダウングレードされることはありません。`@floor.wood.broadleaf` は *抽象マテリアルトークン* です。見た目の好みを表すもので、ターゲットに応じてテーマがオークにもシラカバにも解決できます。
 
 **`level y=5` は、上の階に独自の `y=0` を与えます。** 2 階の窓の `y=2` は、地面からではなく、その階の床から測った高さになります。
+
+**`staircase` は次の階まで登ります。** 最初の段は後ろの壁の内側の `offset=2` に立ち、残りの段は壁に沿って 1 列ずつ進みながら 1 段ずつ上がり、上の階の床と同じ高さで終わります。床の穴はコンパイラが切り抜きます。階段を置く場所がなければ、1 列で済む `ladder` を使います。例は [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) にあります。
 
 **ブロックステートを書くと、意図 (intent) に昇格します。** `stair id=eave` の行は `half=top facing=out shape=outer_left` を明示しています。これらの値はコンパイラではなく、あなたが決めたものになります。ルールは「既定では導出し、意図になりうるブロックステートはすべて上書きできる」です。
 

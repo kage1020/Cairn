@@ -154,11 +154,22 @@ fn a_keyword_nothing_resembles_carries_no_suggestion() {
 }
 
 #[test]
-fn a_word_for_an_inner_wall_is_answered_with_the_fill_and_the_door_that_make_one() {
-    const WRITTEN: &str = "a wall between two rooms is a `fill` one cell thick, as in `fill id=mid \
+fn a_word_for_a_part_is_answered_with_the_members_that_build_it() {
+    const INNER_WALL: &str = "a wall between two rooms is a `fill` one cell thick, as in `fill id=mid \
                            from=1,1,4 to=7,4,4 mat_slot=wall`, and `door side=mid at=center` cuts \
                            a door in it";
-    for (word, offered) in [("partition", None), ("room", None), ("wall", Some("walls"))] {
+    const WAY_UP: &str = "steps up to the next `level` are a `staircase`, as in `staircase \
+                          at=inside.back offset=2 mat_slot=step`, and a `ladder` takes one cell \
+                          of the wall; `stair kind=stairs` is a band in the overhang outside one";
+    for (word, offered, written) in [
+        ("partition", None, INNER_WALL),
+        ("room", None, INNER_WALL),
+        ("wall", Some("walls"), INNER_WALL),
+        ("stairs", Some("staircase"), WAY_UP),
+        ("stairway", Some("staircase"), WAY_UP),
+        ("stairwell", Some("staircase"), WAY_UP),
+        ("steps", Some("staircase"), WAY_UP),
+    ] {
         for (head, indent) in [
             ("struct s size=9x9\n", "  "),
             ("struct s size=9x9\n  level y=4\n", "    "),
@@ -166,7 +177,7 @@ fn a_word_for_an_inner_wall_is_answered_with_the_fill_and_the_door_that_make_one
             let src = format!("{head}{indent}{word} id=mid\n");
             let found = exactly_one(diagnose(&src));
             let suggested = offered.map(|keyword| format!("did you mean `{keyword}`?"));
-            let answered: Vec<&str> = suggested.as_deref().into_iter().chain([WRITTEN]).collect();
+            let answered: Vec<&str> = suggested.as_deref().into_iter().chain([written]).collect();
             let notes = notes(&found);
             let (list, answers) = notes.split_last().expect("the keywords are listed");
             assert_eq!(answers, answered, "{src}");

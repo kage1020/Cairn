@@ -289,10 +289,9 @@ outside the door family ([Syntax §5.4](/spec/syntax/#54-selectors)), a `chest` 
 chest family ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)),
 a `button` bound outside the button family, a `pressure_plate` bound outside the pressure plate
 family ([Redstone §14.2](/spec/redstone/#142-signal-binding)), a `trapdoor` bound outside the
-trapdoor family, a
-`beam` bound to a block whose `axis` does not take `x`, `y` and `z`, an `arch` bound outside the
-stair family, a `sign` bound to a block that is no standing sign with a wall sign at the target, or
-a `bed` bound outside the bed family ([Blockstate Model
+trapdoor family, a `beam` bound to a block whose `axis` does not take `x`, `y` and `z`, an `arch` or
+a `staircase` bound outside the stair family, a `sign` bound to a block that is no standing sign
+with a wall sign at the target, or a `bed` bound outside the bed family ([Blockstate Model
 §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)).
 
 `E_THEME_VARIANT_MISSING` fires only under `--edition`, and is reported **once per logical theme**
@@ -315,7 +314,7 @@ from the `severity` field rather than from the first letter.
 something other than a material token resolves. A `floor` that names it is left air; a `fill` that
 names it paints none of its box; a `walls` that names it is not built and takes up no rows, so a
 `door` or `window` cut into it, or a `beam` laid on it, is deferred; a `window` that names it is not
-cut, so its wall stays; and a `roof`, eave `stair`, `beam`, `column`, `arch`, `door`,
+cut, so its wall stays; and a `roof`, eave `stair`, `beam`, `column`, `arch`, `staircase`, `door`,
 `pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` that names it is built from its
 default block. A selector row's key bound to such a value lays no part, and its member is built
 without it. Were it a warning, a theme whose slots are all mistyped would still build at exit 0
@@ -337,7 +336,7 @@ default block, so a bare one contributes no voxel. A `fill` with a `fluid=` pour
 not reported. A `block_display` shows the block its slot binds, and a `hologram` is built as the
 member form its slot binds, so a bare one shows nothing. A `window` without a `mat_slot=` is an
 **opening**, carved to air, and is not reported; that is how a narrow slit is punched through a wall
-without choosing a species for it. A `roof`, `stair`, `beam`, `column`, `arch`, `door`,
+without choosing a species for it. A `roof`, `stair`, `beam`, `column`, `arch`, `staircase`, `door`,
 `pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` paints a default block and is not
 reported either, and a `raw_block` or `raw_fill` names its block with `mat=`, whose absence is
 `E_INVALID_MEMBER`. `cairn check` raises it, before any lowering, and it needs no theme: a module
@@ -386,12 +385,12 @@ with no `--target`) raises neither, and leaves the token to the pack of the targ
 ([§11.3](#113-error-vs-warning)).
 
 The warning says how the member degrades. A `floor` leaves its cells air, a `fill` paints none of
-its box, and a `roof`, eave `stair`, `beam`, `column`, `arch`, `door`, `pressure_plate`, `button`,
-`chest`, `trapdoor`, `sign` or `bed` is built from its default block. A `walls` is not built and
-takes up no rows, so a `door` or `window` cut into it, or a `beam` laid on it, is deferred. A
-`window` is not cut, so its wall stays, and a port on it is refused with it
-([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). A furniture library def builds
-no block from a slot it reads ([Components, Editing, and Multi-building
+its box, and a `roof`, eave `stair`, `beam`, `column`, `arch`, `staircase`, `door`,
+`pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` is built from its default block. A
+`walls` is not built and takes up no rows, so a `door` or `window` cut into it, or a `beam` laid on
+it, is deferred. A `window` is not cut, so its wall stays, and a port on it is refused with it
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). A furniture library def builds no
+block from a slot it reads ([Components, Editing, and Multi-building
 §9.1.2](/spec/components-editing-sites/#912-the-furniture-library)).
 
 `W_NO_THEME_BOUND` is the same shape one level up: a `mat_slot=` that resolves against no theme at
@@ -399,9 +398,9 @@ all has no slot map to read, so the member degrades the same way. With no theme 
 or takes up rows, so no `door` or `window` is cut, no `beam` is laid, and the structure is shorter
 than asked. A `floor` leaves its cells air, a `fill` with a `mat_slot=` paints none of its box, and
 a `roof` is still built from its default block, as is an eave `stair`, `column`, `arch`,
-`pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` that still fits the shorter
-structure. Any other sensor or actuator, a `note_block`, a `raw_block` and a `raw_fill` need no
-theme and are built where the shorter structure still holds them. A `place` builds nothing of a
+`staircase`, `pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` that still fits the
+shorter structure. Any other sensor or actuator, a `note_block`, a `raw_block` and a `raw_fill` need
+no theme and are built where the shorter structure still holds them. A `place` builds nothing of a
 `def` of the file, and builds a def of the furniture library from the library's theme ([Components,
 Editing, and Multi-building §9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). Any
 of these set higher than it reaches is deferred. It is judged per scope: a scope with no theme bound
@@ -1089,9 +1088,10 @@ there alone, since the source has no literal to correct.
 
 A word for a part that members under other keywords build is no typo, so on a line of a `struct` or
 `def` body it is answered with how the part is written. `partition`, `room` and `wall` are answered
-with a `fill` one cell thick and the `door` cut in it
-([Syntax §5.4](/spec/syntax/#54-selectors)), and of the three only `wall` is offered a keyword too,
-`walls`.
+with a `fill` one cell thick and the `door` cut in it ([Syntax §5.4](/spec/syntax/#54-selectors)),
+and of the three only `wall` is offered a keyword too, `walls`. `stairs`, `steps`, `stairway` and
+`stairwell` are answered with the `staircase` and the `ladder` of [Blockstate Model
+§6.1](/spec/blockstate/#61-derive-by-default-promote-on-override), and offered `staircase`.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
@@ -1383,10 +1383,10 @@ target's pack names for it, and no verdict on that block is given. So there is n
 `E_INCOMPATIBLE_MATERIAL` on it, nor on the sign whose wall sign it is, no `W_PHASE_CONFLICT`
 between it and another block, and no `W_PALETTE_TOO_LARGE` that only it could cause, since the
 palette is counted without it. A stand-in overwritten by air, or air by a stand-in, is still a
-`W_PHASE_CONFLICT`, since no pack names air. A `beam`, `column`, `arch`, `door`, `chest`,
-`trapdoor`, `note_block`, `sign`, `bed`, sensor or actuator built from its default block takes the
-block the pack names for it, so it is such a block too, and a `W_WALKWAY_BLOCKED` note and an
-`E_FRAME_CELL_TAKEN` say "a block" where a pinned check would name it. `E_UNKNOWN_ID`,
+`W_PHASE_CONFLICT`, since no pack names air. A `beam`, `column`, `arch`, `staircase`, `door`,
+`chest`, `trapdoor`, `note_block`, `sign`, `bed`, sensor or actuator built from its default block
+takes the block the pack names for it, so it is such a block too, and a `W_WALKWAY_BLOCKED` note and
+an `E_FRAME_CELL_TAKEN` say "a block" where a pinned check would name it. `E_UNKNOWN_ID`,
 `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a block and
 `E_UNKNOWN_ABSTRACT_TOKEN` are the pack's verdicts and are not raised, nor are
 `W_STATE_LITERAL_UNCHECKED`, which is about a pinned target's tables, the four [constraint
@@ -1412,18 +1412,18 @@ its build keeps only along with them: a `trade` of a villager only its guards ho
 `raw_repeat` whose raw members all stand under its guards ([Versioning and
 Editions](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). When no error is
 reported otherwise but every edition raises one, so that a check or build pinned to either edition
-fails, each edition's errors are reported too, each with a note naming its edition, and
-`cairn check` counts its circuit findings among them: a line two editions refuse for different
-reasons, or a source they refuse at different lines, fails the check as it fails the build for each
-edition. Each edition's findings also hold the `E_UNRESOLVED_SLOT` and `E_UNKNOWN_SLOT_TARGET` its
-variants raise on a member's `mat_slot=` where resolution with no variant pinned reports none at
-that span, so a slot every edition's variant refuses is reported whether or not another error is.
-Where some line stands under a guard, resolution's findings are kept by the same rule, each
-edition's branch resolved with no variant pinned, so the edition-variant softening of
-`E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
-with no guard. Each branch judges a slot's value by the lines that read it in either branch, so
-`E_UNKNOWN_SLOT_TARGET` answers a row alike in each. A check with `--target` lowers once, against
-the target, so no finding is reported twice.
+fails, each edition's errors are reported too, each with a note naming its edition, and `cairn
+check` counts its circuit findings among them: a line two editions refuse for different reasons, or
+a source they refuse at different lines, fails the check as it fails the build for each edition.
+Each edition's findings also hold the `E_UNRESOLVED_SLOT` and `E_UNKNOWN_SLOT_TARGET` its variants
+raise on a member's `mat_slot=` where resolution with no variant pinned reports none at that span,
+so a slot every edition's variant refuses is reported whether or not another error is. Where some
+line stands under a guard, resolution's findings are kept by the same rule, each edition's branch
+resolved with no variant pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT`
+([§11.1](#materials-and-targets)) holds on every line as it does in a source with no guard. Each
+branch judges a slot's value by the lines that read it in either branch, so `E_UNKNOWN_SLOT_TARGET`
+answers a row alike in each. A check with `--target` lowers once, against the target, so no finding
+is reported twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a

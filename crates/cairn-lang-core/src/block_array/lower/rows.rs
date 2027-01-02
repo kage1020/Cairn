@@ -6,6 +6,7 @@ use crate::intent::{DefIr, Member, MemberRole};
 use super::cell_box::{Shape, named_top};
 use super::place::def_top;
 use super::repeat::{Repeat, Repeats, read_series};
+use super::storey::{Storey, climbed_to};
 
 /// The body a member's cells are named in.
 #[derive(Clone, Copy)]
@@ -16,6 +17,8 @@ pub(super) struct Ground<'a> {
     pub(super) repeats: &'a Repeats,
     /// The file's defs, which a `place` names one of.
     pub(super) defs: &'a [DefIr],
+    /// The body's `level`s, one of which a `staircase` or `ladder` climbs to.
+    pub(super) storeys: &'a [Storey<'a>],
 }
 
 /// A member with the highest row its line names.
@@ -46,7 +49,7 @@ pub(super) fn highest_reach<'a>(
     flattened
         .iter()
         .filter_map(|&(y_offset, member)| {
-            let (top, repeat) = own_top(member, ground)?;
+            let (top, repeat) = own_top(member, y_offset, ground)?;
             builds(member).then(|| Reach {
                 member,
                 y_offset,
@@ -67,10 +70,14 @@ pub(super) fn highest_reach<'a>(
 /// The highest row the first copy of `member` takes above its `level`, and its copies; `None` for
 /// a member that hangs on a wall, seats on one or cuts one, and for a line that names no cell of
 /// the footprint.
-fn own_top(member: &Member, ground: Ground<'_>) -> Option<(u64, Repeat)> {
+fn own_top(member: &Member, y_offset: u32, ground: Ground<'_>) -> Option<(u64, Repeat)> {
     let (shape, repeat) = match member.role {
         MemberRole::Floor => return Some((0, Repeat::ONCE)),
         MemberRole::Place => return Some((def_top(member, ground.defs)?, Repeat::ONCE)),
+        MemberRole::Staircase | MemberRole::Ladder => {
+            let top = climbed_to(member, y_offset, ground.storeys).ok()?.base;
+            return Some((u64::from(top - y_offset), Repeat::ONCE));
+        }
         MemberRole::Walls | MemberRole::Roof | MemberRole::Arch | MemberRole::Other(_) => {
             return None;
         }

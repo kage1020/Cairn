@@ -37,7 +37,8 @@ const STAIR_SHAPES: [&str; 5] = [
 
 /// The note on a stair refused for its `kind=`, naming the one kind there is.
 const STAIR_KINDS: &str = "write `kind=stairs`, the one stair kind: a band of stairs in the \
-                           overhang outside a wall";
+                           overhang outside a wall; steps up to the next `level` are a \
+                           `staircase`";
 
 /// Paint a `stair kind=stairs` member as a band of stairs in the overhang outside a wall.
 pub(super) fn fill_stair(

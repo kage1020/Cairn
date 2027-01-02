@@ -82,8 +82,8 @@ fn a_themeless_scope_is_told_how_each_role_degrades() {
             "a `floor` is left air and a `fill` with a `mat_slot=` paints none of its box; no \
              `walls` is built or takes up rows, so no `door` or `window` is cut and no `beam` \
              laid; a `roof` is built from its default block, and so is an eave `stair`, \
-             `column`, `arch`, `pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` \
-             that still fits the shorter structure; any other sensor or actuator, a \
+             `column`, `arch`, `staircase`, `pressure_plate`, `button`, `chest`, `trapdoor`, \
+             `sign` or `bed` that still fits the shorter structure; any other sensor or actuator, a \
              `note_block`, a `raw_block` and a `raw_fill` need no theme and are built where the \
              shorter structure still holds them; a `place` builds nothing of a `def` of the \
              file, and a def of the furniture library from the library's theme",

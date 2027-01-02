@@ -3,8 +3,8 @@
 
 # A watchtower: two storeys of stone under a timber lookout and a pointed roof.
 # Demonstrates: level stacking storeys whose walls are built of different
-# materials, fill laying their floors, window cutting slits and openings left
-# unglazed, and raw_repeat running a ladder up through the floors.
+# materials, a floor in each, window cutting slits and openings left unglazed,
+# and a ladder climbing to a level it names, through the floor between.
 
 theme border:
   slot floor   -> @stone_bricks
@@ -26,16 +26,16 @@ struct watchtower size=9x9
   window class=slit side=left  offset=4 y=2 size=1x2
   window class=slit side=right offset=4 y=2 size=1x2
 
-  # Each floor above stops short of one corner, where the ladder comes up.
+  # Up the back wall's corner to the lookout, past the guardroom.
+  ladder id=hatch at=inside.back offset=7 to_level=lookout
+
   level id=guardroom y=4
-    fill   id=boards  mat_slot=deck from=2,0,1 to=7,0,7
-    fill   id=landing mat_slot=deck from=1,0,2 to=1,0,7
+    floor  mat_slot=deck
     window class=slit side=front offset=4 y=2 size=1x2
     window class=slit side=back  offset=4 y=2 size=1x2
 
   level id=lookout y=8
-    fill   id=boards  mat_slot=deck from=2,0,1 to=7,0,7
-    fill   id=landing mat_slot=deck from=1,0,2 to=1,0,7
+    floor  mat_slot=deck
     walls  class=lookout mat_slot=timber height=3
     window class=view side=front offset=2 y=2 size=5x1
     window class=view side=back  offset=2 y=2 size=5x1
@@ -47,7 +47,3 @@ struct watchtower size=9x9
   stair id=step_back  kind=stairs mat_slot=step side=back  y=0 half=bottom facing=in
   stair id=step_left  kind=stairs mat_slot=step side=left  y=0 half=bottom facing=in
   stair id=step_right kind=stairs mat_slot=step side=right y=0 half=bottom facing=in
-
-  # A ladder up the back wall's corner, through the gap each floor leaves.
-  raw_repeat count=9 step=0,1,0
-    raw_block mat=minecraft:ladder[facing=south] at=1,1,1

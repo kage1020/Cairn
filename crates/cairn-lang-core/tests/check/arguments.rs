@@ -541,6 +541,14 @@ const SWEEP: &[(&str, &str)] = &[
         "arch",
         "  arch id=ar class=c mat_slot=m from=0,1,0 to=2,2,0 axis=x repeat=2 step=0,0,2\n",
     ),
+    (
+        "staircase",
+        "  staircase id=st class=c mat_slot=m at=inside.back offset=1 facing=left to_level=l\n",
+    ),
+    (
+        "ladder",
+        "  ladder id=la class=c at=inside.back offset=1 to_level=l\n",
+    ),
     ("level", "  level id=l class=c y=0\n"),
     (
         "pressure_plate",
@@ -1252,6 +1260,11 @@ const UNREAD_SLOTS: &[UnreadSlot] = &[
     UnreadSlot {
         keyword: "note_block",
         body: "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  note_block at=2,1,2 mat_slot=%SLOT%\n",
+        why: Unread::Inapplicable,
+    },
+    UnreadSlot {
+        keyword: "ladder",
+        body: "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  ladder at=inside.front offset=1 mat_slot=%SLOT%\n  level y=2\n",
         why: Unread::Inapplicable,
     },
     UnreadSlot {

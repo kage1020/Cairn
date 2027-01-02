@@ -19,6 +19,7 @@ use super::component::{
 use super::display::{fill_block_display, fill_hologram, fill_item_display, fill_text_display};
 use super::door::{HungDoor, fill_door};
 use super::fill::fill_material;
+use super::flight::fill_flight;
 use super::frame::Frame;
 use super::hanging::{fill_item_frame, fill_painting};
 use super::members::{StructCtx, resolve_member_state};
@@ -69,6 +70,9 @@ pub(super) fn paint_member(
         MemberRole::Beam => fill_beam(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Column => fill_column(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Arch => fill_arch(member, y_offset, ctx, palette, canvas, diagnostics),
+        MemberRole::Staircase | MemberRole::Ladder => {
+            fill_flight(member, y_offset, ctx, palette, canvas, diagnostics);
+        }
         MemberRole::Place => fill_place(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Door => {
             let hung = &mut openings.hung;

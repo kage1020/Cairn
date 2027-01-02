@@ -22,6 +22,7 @@ use super::phase::Phase;
 use super::repeat::{Repeat, Repeats, diag_empty_repeat, read_repeat};
 use super::roof_kind::roof_line_refused;
 use super::softened::softened_unbuilt;
+use super::storey::Storey;
 use super::token_diag::{
     IdSite, MemberFallback, NamedBy, TokenSite, check_state_literal, diag_abstract_token,
     diag_state_unmapped, diag_undeclared_id, diag_unknown_abstract_token,
@@ -61,6 +62,8 @@ pub(super) struct StructCtx<'a> {
     pub(super) openings: Vec<(u32, &'a Member)>,
     /// Every `villager` of the paint set, for a `trade` to name.
     pub(super) villagers: Vec<&'a Member>,
+    /// The body's `level`s, for a `staircase` or `ladder` to climb to.
+    pub(super) storeys: Vec<Storey<'a>>,
     /// The flattened paint list, each member with its level's `y` offset, in the order a canvas
     /// numbers them.
     pub(super) paint_set: Vec<(u32, &'a Member)>,
@@ -246,9 +249,11 @@ pub(super) fn member_disposition(member: &Member) -> MemberDisposition {
         MemberRole::Roof | MemberRole::Stair | MemberRole::Beam => {
             MemberDisposition::Paints(Phase::Envelope)
         }
-        MemberRole::Door | MemberRole::Window | MemberRole::Arch => {
-            MemberDisposition::Paints(Phase::Openings)
-        }
+        MemberRole::Door
+        | MemberRole::Window
+        | MemberRole::Arch
+        | MemberRole::Staircase
+        | MemberRole::Ladder => MemberDisposition::Paints(Phase::Openings),
         MemberRole::PressurePlate
         | MemberRole::Lever
         | MemberRole::Button

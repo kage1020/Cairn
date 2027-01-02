@@ -353,19 +353,19 @@ Tier 0 parts, and an entity's line that writes `nbt=` ([Versioning and Editions
 
 **Which keywords a body accepts** follows the same split. A `struct` / `def` body describes one
 building's geometry: `floor`, `walls`, `fill`, `door`, `window`, `roof`, `stair`, `beam`, `column`,
-`arch`, `level`, `pressure_plate`, `lever`, `button`, `daylight`, `observer`, `lamp`, `piston`,
-`dispenser`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, `painting`, `item_frame`,
-`armor_stand`, `villager`, `trade`, `text_display`, `block_display`, `item_display`, `hologram`,
-`spawn`, `repeater`, `comparator`, `redstone_torch`, `redstone_dust`, `circuit`, `raw_block`,
-`raw_fill`, `raw_repeat`, `place`. A `site` body describes a layout: `place`, `connect`. `place` is
-read in both, and in a `struct` / `def` body builds a `def` inside it ([Components, Editing, and
-Multi-building §9.1.1](/spec/components-editing-sites/#911-a-def-placed-in-a-body)). The keyword
-table is global, so any other keyword written in the other body parses and classifies and then
-reaches nothing. That is `E_MISPLACED_MEMBER`, reported once at the offending row, taking anything
-indented under it along. A `level` groups the other members of a `struct` / `def` body, but not a
-`circuit` line, whose reservation spans the whole scope: a `circuit` line under a `level` reaches
-nothing either, and is `E_MISPLACED_MEMBER` on that line ([Redstone
-§14.5](/spec/redstone/#145-place-and-route)).
+`arch`, `staircase`, `ladder`, `level`, `pressure_plate`, `lever`, `button`, `daylight`, `observer`,
+`lamp`, `piston`, `dispenser`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, `painting`,
+`item_frame`, `armor_stand`, `villager`, `trade`, `text_display`, `block_display`, `item_display`,
+`hologram`, `spawn`, `repeater`, `comparator`, `redstone_torch`, `redstone_dust`, `circuit`,
+`raw_block`, `raw_fill`, `raw_repeat`, `place`. A `site` body describes a layout: `place`,
+`connect`. `place` is read in both, and in a `struct` / `def` body builds a `def` inside it
+([Components, Editing, and Multi-building
+§9.1.1](/spec/components-editing-sites/#911-a-def-placed-in-a-body)). The keyword table is global,
+so any other keyword written in the other body parses and classifies and then reaches nothing. That
+is `E_MISPLACED_MEMBER`, reported once at the offending row, taking anything indented under it
+along. A `level` groups the other members of a `struct` / `def` body, but not a `circuit` line,
+whose reservation spans the whole scope: a `circuit` line under a `level` reaches nothing either,
+and is `E_MISPLACED_MEMBER` on that line ([Redstone §14.5](/spec/redstone/#145-place-and-route)).
 
 `logic` and `assert` lines are not members, so the rule does not reach them. A `logic` line is read
 by redstone synthesis from either body. An `assert` is checked for its own shape and its names:
@@ -793,6 +793,17 @@ server shows the entry's own line on hover.
     sides.
   - **`repeat=`.** How many arches the series cuts, the first included.
   - **`step=`.** How far each arch lies from the one before it, a coordinate triple.
+- **`staircase`.** Steps along the inside of a wall up to a `level`, cut through the floors between.
+  See [Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override).
+  - **`at=`.** The wall it climbs along: `inside.<side>`.
+  - **`offset=`.** The wall column its first step is beside.
+  - **`facing=`.** The way it climbs along the wall as seen from outside: `right`, or `left`.
+  - **`to_level=`.** The `id=` of the `level` it climbs to, or the next one up without one.
+- **`ladder`.** A ladder on the inside of a wall up to a `level`, cut through the floors between.
+  See [Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override).
+  - **`at=`.** The wall it hangs on: `inside.<side>`.
+  - **`offset=`.** The wall column it hangs on.
+  - **`to_level=`.** The `id=` of the `level` it climbs to, or the next one up without one.
 - **`level`.** Groups the members under it, lifting each of them `y=` rows above the base plane.
   See [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
   - **`y=`.** How many rows above the base plane its members stand.

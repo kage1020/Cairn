@@ -27,6 +27,11 @@ items:
           kind: Token
           value: dark_oak_stairs
       - kind: Slot
+        slot: step
+        value:
+          kind: Token
+          value: oak_stairs
+      - kind: Slot
         slot: glass
         value:
           kind: Token
@@ -139,6 +144,27 @@ items:
                 value:
                   kind: Ident
                   value: glass
+          - kind: Generic
+            keyword: staircase
+            args:
+              - key: id
+                value:
+                  kind: Ident
+                  value: flight
+              - key: at
+                value:
+                  kind: DotRef
+                  value:
+                    - inside
+                    - back
+              - key: offset
+                value:
+                  kind: Int
+                  value: 2
+              - key: mat_slot
+                value:
+                  kind: Ident
+                  value: step
       - kind: Generic
         keyword: level
         args:
@@ -151,6 +177,13 @@ items:
               kind: Int
               value: 4
         children:
+          - kind: Generic
+            keyword: floor
+            args:
+              - key: mat_slot
+                value:
+                  kind: Ident
+                  value: floor
           - kind: Generic
             keyword: window
             args:
