@@ -17,12 +17,13 @@ use crate::block_array::material::{PaintingLookup, is_stand_in};
 use crate::block_array::openings::WallSide;
 use crate::block_array::{
     Bbox, BlockArray, BlockState, Compass, Entity, EntityData, PaletteIndex, StampedFile,
+    hanging_point,
 };
 
 use super::canvas::{Canvas, MemberCanvas};
 use super::constraints::{Surroundings, note};
 use super::entity::{
-    EVERY_FACE, Hold, Spot, hanging_point, item_of, nbt_of, place, place_one, report_unread, spot,
+    EVERY_FACE, Hold, Spot, item_of, nbt_of, place, place_one, report_unread, spot,
 };
 use super::fixture::{Fixture, Refusal};
 use super::members::{RowFit, StructCtx};

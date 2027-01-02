@@ -50,6 +50,22 @@ impl Entity {
     }
 }
 
+/// How far a hanging entity's point sits from its cell's middle toward the face it hangs on, in
+/// blocks: the game's own inset, 15/32.
+const HANGING_INSET: f64 = 0.468_75;
+
+/// The point of `cell` a hanging entity facing `facing` hangs by: its middle, moved toward the
+/// face behind it.
+#[must_use]
+pub fn hanging_point((x, y, z): (u32, u32, u32), facing: Face) -> (f64, f64, f64) {
+    let (dx, dy, dz) = facing.step();
+    (
+        f64::from(x) + 0.5 - f64::from(dx) * HANGING_INSET,
+        f64::from(y) + 0.5 - f64::from(dy) * HANGING_INSET,
+        f64::from(z) + 0.5 - f64::from(dz) * HANGING_INSET,
+    )
+}
+
 /// What an [`Entity`] holds beside its place.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

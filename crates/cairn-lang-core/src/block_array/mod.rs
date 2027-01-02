@@ -30,7 +30,7 @@ pub use attach::{AttachError, LaidBlock, LaidEntity};
 pub use constraint::{Constraint, Contents, EntityBox, Support, Vertical};
 pub use entity::{
     Billboard, Enchantment, Entity, EntityData, HANGING_ENTITIES, Item, Profession, StackCount,
-    Trade, VillagerLevel,
+    Trade, VillagerLevel, hanging_point,
 };
 pub use geometry::{AtCell, Bbox, MemberGeometry};
 pub use joins::{Compass, Covers, Face, Faces, JoinKind, Joins};

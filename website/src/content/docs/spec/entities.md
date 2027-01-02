@@ -66,8 +66,9 @@ Sending them to `nbt={}` would cost generation quality and edit stability, so th
 Block entities (signs) and true entities (paintings) are different things in NBT but share one
 selector grammar in the DSL. Telling them apart is the compiler's job: a block entity is kept beside
 its block, and an entity is written into the structure's list of entities. Java writes each as an
-entry of its `.nbt`'s `entities`: `pos`, the entity's point as three doubles, `blockPos`, its cell
-as three ints, and `nbt`, which holds its `id` and the fields the sections below give. Bedrock
+entry of its `.nbt`'s `entities`: `pos`, the entity's point as three doubles, or for a painting [its
+cell's](#hanging-entities), `blockPos`, its cell as three ints, and `nbt`, which holds its `id` and
+the fields the sections below give. Bedrock
 writes each in its `.mcstructure`'s `entities` with its `identifier`, its point as `Pos`, three
 floats, `Rotation`, a still `Motion`, a `UniqueID` that is its place in the list counted from 1, and
 `definitions` naming the entity, except an item frame, which Bedrock builds as a block. Each point
@@ -135,7 +136,9 @@ An `item_frame` holds the item its `item=` names, one of it, and with none it ha
 
 Java writes a painting's `variant`, the spelling the target's `paintings` table gives, or with no
 table its name in the `minecraft` namespace, and its `facing` as a byte, south 0, west 1, north 2
-and east 3. It writes an item frame, `item_frame` or `glow_item_frame`, with its `Facing` as a byte,
+and east 3. The `pos` it writes is the point of the painting's cell, not the middle of the face: the
+game hangs a loaded painting by the cell its `pos` lies in, and the middle of an even side lies in
+the next cell. It writes an item frame, `item_frame` or `glow_item_frame`, with its `Facing` as a byte,
 down 0, up 1, north 2, south 3, west 4 and east 5, and its `Item`. Bedrock writes a painting as
 `minecraft:painting` with its `Motive`, the spelling the target's `paintings` table gives, and its
 `Direction`, numbered as Java's `facing`, and refuses a painting no table spells, naming its cell.
