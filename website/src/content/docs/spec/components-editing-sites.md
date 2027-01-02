@@ -499,8 +499,9 @@ including a `repeat=` above 1 written beside `sym=true` or an unreadable `sym=`)
 its own rectangle is cut, so its port anchors.
 
 A `walls height=H` member under `level y=N` paints world rows `N + 1 … N + H`, starting one above
-the level's base row. The base row is where that level's floor slab would go, though a level-scoped
-`floor` is deferred today and the struct's own slab owns row `0`. Courses that touch merge, so
+the level's base row. The base row is where that level's `floor` lies
+([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), and the
+struct's own slab owns row `0`. Courses that touch merge, so
 `walls height=5` plus a `level y=5 walls height=4` is one wall from row 1 to row 9, and a window
 spanning the seam is inside it. Courses with air between them do not merge, and a window hung in
 the gap is outside every one of them. A `door` member of the `def` body opens at row `1`, so a

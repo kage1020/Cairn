@@ -181,10 +181,10 @@ fn a_window_series_wrong_in_itself_is_refused_before_its_mirror_is_deferred() {
 }
 
 #[test]
-fn a_roof_under_a_raised_level_is_refused_for_its_shape_before_it_is_deferred() {
+fn a_roof_over_a_lower_storey_is_refused_for_its_shape_before_it_is_deferred() {
     let src = format!(
-        "{THEME}struct s size=9x7\n  walls mat_slot=wall height=3\n  level y=1\n    \
-         roof kind=banana\n    roof kind=shed\n    roof kind=flat\n"
+        "{THEME}struct s size=9x7\n  walls mat_slot=wall height=3\n  roof kind=flat\n  \
+         level y=1\n    roof kind=banana\n    roof kind=shed\n    roof kind=flat\n"
     );
     let out = lowered(&src);
     let found = findings(&src, &out);
@@ -213,7 +213,7 @@ fn a_roof_under_a_raised_level_is_refused_for_its_shape_before_it_is_deferred() 
         [(
             DiagnosticCode::DeferredMember,
             "roof kind=flat",
-            "level-scoped `roof` is not yet supported",
+            "a `roof` over a lower storey is not yet supported",
         )],
     );
 }

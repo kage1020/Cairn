@@ -115,7 +115,7 @@ fn a_run_that_warns_says_so_with_stdout_closed() {
         "theme t:\n\
          \x20\x20slot floor -> @spruce_planks\n\n\
          struct s size=2x2\n\
-         \x20\x20floor mat_slot=floor\n\
+         \x20\x20roof kind=flat\n\
          \x20\x20level y=1\n\
          \x20\x20\x20\x20roof kind=flat\n",
     );

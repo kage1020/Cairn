@@ -1,7 +1,7 @@
 //! Painting a `walls` member: its `height=` rows, and with `to_roof=true` the rows between them
 //! and the roof (`spec/compilation` "Gable roof voxel rules").
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
@@ -120,6 +120,30 @@ fn raise_walls(
         }
     }
     Ok(())
+}
+
+/// Each `(x, z)` column of the footprint a plane on row `row` leaves out: one whose wall holds the
+/// row, and one the row meets the roof in or passes over it at.
+pub(super) fn closed_columns(row: u32, ctx: &StructCtx<'_>) -> HashSet<(u32, u32)> {
+    let ring = || ring(ctx).into_iter().map(|(column, _)| column);
+    if ctx.wall_column.contains_rows(row, 1) {
+        return ring().collect();
+    }
+    if row <= ctx.wall_top || row > ctx.wall_top.saturating_add(ctx.rise) {
+        return HashSet::new();
+    }
+    let undersides = roof_undersides(ctx.wall_top, ctx);
+    let in_or_over_the_roof = undersides
+        .iter()
+        .filter(|&(_, underside)| row >= *underside)
+        .map(|(column, _)| *column);
+    let in_a_risen_wall = ring().filter(|column| {
+        ctx.walls_rise
+            && undersides
+                .get(column)
+                .is_some_and(|underside| row < *underside)
+    });
+    in_or_over_the_roof.chain(in_a_risen_wall).collect()
 }
 
 /// Each column of the wall ring as its `(x, z)` in the block array, with whether two wall faces

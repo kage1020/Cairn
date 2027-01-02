@@ -1081,11 +1081,12 @@ fn an_error_beside_a_conflicting_floor_refuses_the_run_by_findings_with_the_conf
     );
 }
 
-/// A site whose `b` builds nothing: `nada`'s one member does not lower under a raised `level`.
-const PARTIAL: &str = "theme t:\n  slot floor -> @oak_planks\n\ndef box size=3x3:\n  floor \
-                       mat_slot=floor\n\ndef nada size=3x3:\n  level y=1\n    floor \
-                       mat_slot=floor\n\nsite s:\n  place id=a use=box theme=t at=origin\n  \
-                       place id=b use=nada theme=t east_of=a gap=2\n";
+/// A site whose `b` builds nothing: `nada`'s one member is a plate whose slot binds a state.
+const PARTIAL: &str = "theme t:\n  slot floor -> @oak_planks\n  slot plate -> \
+                       @oak_pressure_plate[powered=false]\n\ndef box size=3x3:\n  floor \
+                       mat_slot=floor\n\ndef nada size=3x3:\n  pressure_plate at=inside.front \
+                       offset=1 mat_slot=plate\n\nsite s:\n  place id=a use=box theme=t \
+                       at=origin\n  place id=b use=nada theme=t east_of=a gap=2\n";
 
 #[test]
 fn a_dropped_scope_refuses_the_run_ahead_of_a_floor_past_the_stamp() {
@@ -1110,7 +1111,7 @@ fn a_dropped_scope_refuses_the_run_ahead_of_a_floor_past_the_stamp() {
                         .to_owned(),
                     "  note: `site::s::b` produced no voxels".to_owned(),
                 ],
-                at(&[("W_DEFERRED_MEMBER", member, 5)]),
+                at(&[("W_DEFERRED_MEMBER", member, 3)]),
                 serde_json::json!({ "diagnostics": [] }),
             ),
             "{source}"

@@ -1718,6 +1718,7 @@ fn every_keyword_is_a_case_on_the_side_its_role_reads() {
 fn a_slot_read_under_a_level_still_warns_and_one_the_level_drops_does_not() {
     for src in [
         "struct s size=3x3\n  level y=0\n    floor mat_slot=f\n",
+        "struct s size=3x3\n  level y=1\n    floor mat_slot=f\n",
         "struct s size=3x3\n  level y=1\n    walls mat_slot=f height=2\n",
     ] {
         assert_eq!(
@@ -1727,29 +1728,20 @@ fn a_slot_read_under_a_level_still_warns_and_one_the_level_drops_does_not() {
         );
     }
     // A dropped member paints nothing whatever the theme, so it is no reader.
-    for (src, code, primary) in [
-        (
-            "struct s size=3x3\n  level y=1\n    floor mat_slot=f\n",
+    let src = "struct s size=3x3\n  roof kind=flat\n  level y=1\n    \
+               roof kind=flat mat_slot=r\n";
+    let out = lowered(src);
+    lowered_struct(&out, "s", src);
+    assert_eq!(
+        out.diagnostics
+            .iter()
+            .map(|d| (d.code, d.primary.as_str()))
+            .collect::<Vec<_>>(),
+        [(
             DiagnosticCode::DeferredMember,
-            "level-scoped `floor` is not yet supported",
-        ),
-        (
-            "struct s size=3x3\n  level y=1\n    roof kind=flat mat_slot=r\n",
-            DiagnosticCode::DeferredMember,
-            "level-scoped `roof` is not yet supported",
-        ),
-    ] {
-        let out = lowered(src);
-        lowered_struct(&out, "s", src);
-        assert_eq!(
-            out.diagnostics
-                .iter()
-                .map(|d| (d.code, d.primary.as_str()))
-                .collect::<Vec<_>>(),
-            [(code, primary)],
-            "{src}",
-        );
-    }
+            "a `roof` over a lower storey is not yet supported",
+        )],
+    );
     // `check` refuses a level with members under it and no offset, and a level inside a level.
     for src in [
         "struct s size=3x3\n  level\n    walls mat_slot=f height=2\n",

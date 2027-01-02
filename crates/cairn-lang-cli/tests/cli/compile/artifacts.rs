@@ -1744,18 +1744,18 @@ fn a_walkway_whose_every_cell_is_blocked_is_lost_rather_than_written_empty() {
 
 #[test]
 fn a_place_whose_every_member_deferred_is_lost_rather_than_written_as_air() {
-    // `nada`'s one member does not lower under a raised `level`, so `b`'s array holds only air.
+    // `nada`'s one member is a plate whose slot binds a state, so `b`'s array holds only air.
     let fixture = Fixture::new(concat!(
         "theme t:\n",
         "  slot wall -> @cobblestone\n",
         "  slot floor -> @stone\n",
+        "  slot plate -> @oak_pressure_plate[powered=false]\n",
         "\n",
         "def box size=3x3:\n",
         "  floor id=f mat_slot=floor\n",
         "\n",
         "def nada size=3x3:\n",
-        "  level y=1\n",
-        "    floor id=w mat_slot=floor\n",
+        "  pressure_plate id=p at=inside.front offset=1 mat_slot=plate\n",
         "\n",
         "site s:\n",
         "  place id=a use=box theme=t at=origin\n",
@@ -1767,12 +1767,14 @@ fn a_place_whose_every_member_deferred_is_lost_rather_than_written_as_air() {
     assert_stream(
         &stderr,
         &[
-            (10, 5, "warning", "W_DEFERRED_MEMBER"),
+            (10, 3, "warning", "W_DEFERRED_MEMBER"),
             (0, 0, "error", "E_PARTIAL_BUILD"),
         ],
     );
     assert!(
-        stderr.contains("warning[W_DEFERRED_MEMBER]: level-scoped `floor` is not yet supported"),
+        stderr.contains(
+            "warning[W_DEFERRED_MEMBER]: pressure_plate does not honour bracketed state literals"
+        ),
         "stderr={stderr}",
     );
     assert!(
