@@ -310,7 +310,6 @@ impl<'a> Shared<'a> {
             overhang: volume.raisers.overhang(),
             seat: volume.seat_row(),
             rise: volume.raisers.rise(),
-            own_rows: volume.raisers.own_rows(),
             wall_column: WallColumn::from_walls(painting_walls.iter().copied()),
             painting_walls,
             hulls: self.hulls,

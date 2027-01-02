@@ -170,13 +170,13 @@ impl Hull {
     fn floors_over(&self, (x, y, z): Cell) -> bool {
         self.floors.binary_search(&y).is_ok()
             && self.footprint.holds((x, z), 0)
-            && !self.passes_over((x, y, z))
+            && !self.in_or_over_the_roof((x, y, z))
     }
 
-    /// Whether `cell` lies over the slope of its roof, no higher than its ridge.
-    fn passes_over(&self, (x, y, z): Cell) -> bool {
+    /// Whether `cell` lies in its roof or over the slope of it, no higher than its ridge.
+    fn in_or_over_the_roof(&self, (x, y, z): Cell) -> bool {
         let underside = self.undersides.get(&(x, z));
-        y > self.seat && y <= self.ridge && underside.is_some_and(|underside| y > *underside)
+        y > self.seat && y <= self.ridge && underside.is_some_and(|underside| y >= *underside)
     }
 }
 
@@ -282,9 +282,9 @@ impl Hulls {
     }
 
     /// Whether a floor of `section` is laid at `cell` of its footprint: no wall holds it, and it
-    /// does not lie over the section's own roof.
+    /// does not lie in or over the section's own roof.
     pub(super) fn lays_floor(&self, section: usize, cell: Cell) -> bool {
-        self.walled_by(cell).is_none() && !self.sections[section].passes_over(cell)
+        self.walled_by(cell).is_none() && !self.sections[section].in_or_over_the_roof(cell)
     }
 
     /// The block a roof of `section` lays at `cell`, where it draws `block`, or `None` where it

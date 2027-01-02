@@ -544,7 +544,7 @@ fn a_member_every_cell_of_which_another_level_takes_is_refused() {
             "level at=0,2,0 size=1x7",
             "  floor mat_slot=glass",
         ]),
-        "none of this floor is laid: walls and the slope of the roof take every cell of its row",
+        "none of this floor is laid: walls and the roof take every cell of its row",
     );
 }
 
