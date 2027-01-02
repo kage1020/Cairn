@@ -14,8 +14,8 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | 石の土台に載った木組みの家と寄棟屋根。テーマのセレクタ行で角の柱と開口の枠を作り、`stair` の帯で土台の周りに段を巡らせ、家具ライブラリの暖炉を置く。煙突は本体に置いた `def` なので屋根のあとに積まれ、屋根を貫く。 |
 | [`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) | 箱 1 つに収まらない屋敷。広間、翼、角の塔を、それぞれ `at=` と `size=` で敷地と壁と屋根を持つ `level` として書く。重なるところは 1 つの部屋につながり、屋根は谷で出会う。塔の上の階は広間の屋根より上に立ち、玄関ポーチの屋根は 2 本の柱に載る。 |
 | [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | `level` で重ねた 3 層。石の 2 層と木の見張り台のそれぞれに `floor` で床を張り、ガラスを入れない細い窓と開口を開け、`to_level=` で見張り台を指した `ladder` が途中の床を抜けて登る。 |
-| [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | 両端にドアがあり、それぞれの内側の小卓の下にレバーのある広間。`xor` で 2 つのレバーを切り替えスイッチにするので、どちらを倒しても床のランプが切り替わる。`column` の柱と、ファイル内の `def` を長椅子と卓として置く `place`。 |
-| [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | 屋根のない、壁で囲んだ庭。`arch` の門、`def` の水盤、`fill` の木と生け垣。ランプは空の明るさで点く。`not` で日照センサーの信号を夜の信号に変え、`or` で門の脇の腰掛けの下のレバーから昼間も点けられるようにする。 |
+| [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | 両端にドアがあり、それぞれの内側の床にレバーのある広間。`xor` で 2 つのレバーを切り替えスイッチにするので、どちらを倒しても床のランプが切り替わる。`column` の柱と、ファイル内の `def` を長椅子と卓として置く `place`。 |
+| [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | 屋根のない、壁で囲んだ庭。`arch` の門、`def` の水盤、`fill` の木と生け垣。ランプは空の明るさで点く。`not` で日照センサーの信号を夜の信号に変え、`or` で門の脇のレバーから昼間も点けられるようにする。 |
 | [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | 3 つのレバーが決まった 1 通りの並びになったときだけ鉄のドアが開く金庫室。並びは `and` と `not` で書く。宝石の前の感圧板を踏むと警報のランプが点き、`latch` で保持されるので、正しい並びにするまで消えない。 |
 | [`farmstead.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmstead.crn) | `site`。1 つの `def` を 2 つのテーマで建てた家、納屋、井戸を位置関係で並べ、`connect` の通路で結ぶ。 |
 
@@ -54,7 +54,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 |---|---|
 | [`storeroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/storeroom.crn) | 壁を背にした `chest`。どのチェストも背にした壁から離れる向きを向き、並んだ 2 つは連結し、`size=single` で 2 つを別々に保つ。 |
 | [`workshop.crn`](https://github.com/kage1020/Cairn/blob/main/examples/workshop.crn) | `beam`、`trapdoor`、`note_block`、`bed`、`sign`。ドアと窓の上と左右の壁の上端に渡した原木、壁に沿って開いたトラップドアと座標の 3 つ組の位置で上半分に置いたトラップドア、行に書いた音と楽器を持ち、ゲームがその楽器を与えるブロックの上に置いた音符ブロック、頭を奥の壁に付けた茶色のベッド、ドアの横に掛けた、行に書いた文字を持つ看板。 |
-| [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | 壁のそばに置いたすべてのセンサーとアクチュエーター。壁から離れる向きに掛けたレバーとボタン、日照センサー、上を向けたオブザーバーと粘着ピストン、ランプ、外を向いたディスペンサー、パッチで結び付けたピストン。回路が開けたままにする場所は、壁の周りの石の段と床のスイッチの上の棚で覆う。 |
+| [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | 壁のそばに置いたすべてのセンサーとアクチュエーター。`facing=up` で床に立てたレバーとボタン、日照センサー、上を向けたオブザーバーと粘着ピストン、ランプ、外を向いたディスペンサー、パッチで結び付けたピストン。回路が開けたままにする場所は、壁の周りの石の段で覆う。 |
 | [`mailroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/mailroom.crn) | 手で置く Tier 0 の部品。背後の手紙のチェストを読む `comparator`、その信号を強める `repeater`、それをランプまで運ぶ `redstone_dust`、ブロックに掛けて信号を反転し、もう 1 つのランプを点ける `redstone_torch`。 |
 | [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`。マテリアルで水槽の正面のガラスと砂の床を塗り、水槽に置いたものの周りに水を注ぐ。仕切りの板ガラスと 1 つのチェストは水を含み、`waterlogged=false` のもう 1 つは乾いたまま残る。 |
 | [`cloister.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cloister.crn) | `column`、`arch`、アーチ形の `window`。正面の壁を貫き、逆さの階段から立ち上がる 3 つのアーチ、広間に並ぶシラカバの柱、各アーチの向かいに開けたアーチ形の窓、そして各アーチにランタンを吊るす `raw_repeat`。 |

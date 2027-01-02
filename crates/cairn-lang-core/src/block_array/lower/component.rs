@@ -31,8 +31,9 @@ struct Spelled {
 /// How a component sits in its cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mount {
-    /// Hung on the face of the wall cell it stands by, pointing away from that wall.
-    OnTheWall,
+    /// Hung on the face of the block behind it, the wall cell it stands by unless its `facing=`
+    /// turns it.
+    Hung,
     /// Standing in its cell, looking no way.
     Standing,
     /// Standing in its cell, looking away from the wall unless its `facing=` turns it.
@@ -56,7 +57,7 @@ pub(super) const LEVER: Component = Component {
         keyword: "lever",
         noun: "lever",
     },
-    mount: Mount::OnTheWall,
+    mount: Mount::Hung,
     block: Spelled {
         token: "lever.default",
         base_id: "minecraft:lever",
@@ -70,7 +71,7 @@ pub(super) const BUTTON: Component = Component {
         keyword: "button",
         noun: "button",
     },
-    mount: Mount::OnTheWall,
+    mount: Mount::Hung,
     block: Spelled {
         token: "button.default",
         base_id: "minecraft:oak_button",
@@ -175,7 +176,9 @@ pub(super) fn fill_component(
     let noun = component.fixture.noun;
     // Read before anything can refuse the component, so every unreadable state is reported now.
     let mut unread: Vec<(UnreadArgument, String)> = Vec::new();
-    let facing = if component.mount == Mount::Facing {
+    let facing = if component.mount == Mount::Standing {
+        None
+    } else {
         ident_or_ignore(member, "facing", Toward::ALL_WORDS).unwrap_or_else(|argument| {
             unread.push((
                 argument,
@@ -183,8 +186,6 @@ pub(super) fn fill_component(
             ));
             None
         })
-    } else {
-        None
     };
     let sticky = component.sticky.is_some()
         && read_or_ignore(
@@ -276,7 +277,7 @@ fn place(
                 fallback,
                 &GeometryMemberDescription {
                     subject: fixture.keyword.to_owned(),
-                    states_from: "the wall it hangs on",
+                    states_from: "the block it hangs on",
                     requires: Some(family),
                 },
                 diagnostics,
@@ -285,17 +286,24 @@ fn place(
     };
     let side = anchor.side();
     let away = Toward::away_from_the_wall(anchor);
+    let toward = toward.unwrap_or(away);
     let mut properties = IndexMap::new();
-    match component.mount {
-        Mount::OnTheWall => {
-            properties.insert("face".to_owned(), "wall".to_owned());
-            properties.insert("facing".to_owned(), away.face(side).as_str().to_owned());
+    let facing = match component.mount {
+        Mount::Standing => None,
+        Mount::Facing => Some(toward),
+        Mount::Hung => {
+            let (face, facing) = match toward {
+                Toward::Up => ("floor", away),
+                Toward::Down => ("ceiling", away),
+                _ => ("wall", toward),
+            };
+            properties.insert("face".to_owned(), face.to_owned());
+            Some(facing)
         }
-        Mount::Facing => {
-            let facing = toward.unwrap_or(away).face(side);
-            properties.insert("facing".to_owned(), facing.as_str().to_owned());
-        }
-        Mount::Standing => {}
+    };
+    if let Some(facing) = facing {
+        let face = facing.face(side).as_str().to_owned();
+        properties.insert("facing".to_owned(), face);
     }
     let state = BlockState { id, properties };
     canvas.declare(Declared::cell(cell, Some(anchor.host_face())));

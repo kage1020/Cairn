@@ -110,8 +110,8 @@ theme exact_oak:
 | `@trapdoor.default` | `mat_slot=` で割り当てていない `trapdoor` が置くトラップドア |
 | `@note_block.default` | `note_block` が置く音符ブロック |
 | `@pressure_plate.default` | `mat_slot=` で割り当てていない `pressure_plate` が置くブロック |
-| `@lever.default` | `lever` が壁に掛けるレバー |
-| `@button.default` | `mat_slot=` で割り当てていない `button` が壁に掛けるボタン |
+| `@lever.default` | `lever` が置くレバー |
+| `@button.default` | `mat_slot=` で割り当てていない `button` が置くボタン |
 | `@daylight.default` | `daylight` が置く日照センサー |
 | `@observer.default` | `observer` が置くオブザーバー |
 | `@lamp.default` | `lamp` が置くレッドストーンランプ |
