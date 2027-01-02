@@ -50,7 +50,7 @@ lockfile lists the origin of each.
 | File | Shows |
 |---|---|
 | [`l-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/l-walkway.crn) | A path between two ports that differ on both axes, laid as an L of two straight legs. |
-| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right`: a door in the end of each of two walls, and the path between the two ports they anchor. |
+| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right`: a door at the near end of each of two walls, and the path between the two ports they anchor. |
 | [`window-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/window-walkway.crn) | A path to a window's port, which stands at the middle of the window's width on the ground row. |
 
 ## Blockstates

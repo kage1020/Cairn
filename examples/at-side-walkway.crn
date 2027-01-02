@@ -3,8 +3,9 @@
 
 # Two stretches of a roofed wall either side of a way through, each with a door at
 # the end nearest the other, and a path from one door to the other.
-# Demonstrates: door at=right and at=left standing in the corner column where a wall
-# ends, and connect running one straight walkway between the ports they anchor.
+# Demonstrates: door at=right and at=left standing in the last and the first column
+# between a wall's corners, and connect running one straight walkway between the
+# ports they anchor.
 #
 # Each wall and the path is a structure of its own, and the lockfile gives the origin
 # of each. Place the path after the walls: its ends lie under their eaves, where a
@@ -13,13 +14,13 @@
 def west_wall size=7x1:
   floor id=footing mat_slot=floor
   walls id=walls class=outer mat_slot=wall height=3
-  door  id=east_corner side=front at=right
+  door  id=east_end side=front at=right
   roof  id=coping kind=gable mat_slot=roof overhang=1
 
 def east_wall size=7x1:
   floor id=footing mat_slot=floor
   walls id=walls class=outer mat_slot=wall height=3
-  door  id=west_corner side=front at=left
+  door  id=west_end side=front at=left
   roof  id=coping kind=gable mat_slot=roof overhang=1
 
 theme medieval:
@@ -31,4 +32,4 @@ site duo:
   place id=west use=west_wall theme=medieval at=origin
   place id=east use=east_wall theme=medieval east_of=west gap=5
 
-  connect west.east_corner to east.west_corner path=@gravel
+  connect west.east_end to east.west_end path=@gravel

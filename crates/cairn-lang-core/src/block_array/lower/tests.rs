@@ -2633,32 +2633,6 @@ fn a_door_stands_its_block_in_the_opening_it_cuts_through_the_front_wall() {
 }
 
 #[test]
-fn a_door_at_the_left_corner_is_hinged_on_the_wall_to_its_right() {
-    let src = theme_t!(
-        "w",
-        "\nstruct s size=9x7\n  walls mat_slot=w height=4\n  door side=front at=left\n"
-    );
-    let out = lowered(src);
-    assert_eq!(out.diagnostics, []);
-    let ba = out.structures.get("struct::s").unwrap();
-    assert_eq!(door_at(ba, 0, 1, 6), oak_door("north", "right"));
-    assert_eq!(block_id(ba, 4, 1, 6), "minecraft:cobblestone");
-}
-
-#[test]
-fn a_door_at_the_right_corner_is_hinged_on_the_wall_to_its_left() {
-    let src = theme_t!(
-        "w",
-        "\nstruct s size=9x7\n  walls mat_slot=w height=4\n  door side=front at=right\n"
-    );
-    let out = lowered(src);
-    assert_eq!(out.diagnostics, []);
-    let ba = out.structures.get("struct::s").unwrap();
-    assert_eq!(door_at(ba, 8, 1, 6), oak_door("north", "left"));
-    assert_eq!(block_id(ba, 4, 1, 6), "minecraft:cobblestone");
-}
-
-#[test]
 fn door_at_unknown_value_is_refused_naming_the_anchors() {
     let src = theme_t!(
         "w",

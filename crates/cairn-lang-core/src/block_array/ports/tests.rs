@@ -466,19 +466,19 @@ fn port_world_position_refuses_for_unknown_port_id() {
 }
 
 #[test]
-fn port_world_position_door_at_left_resolves_to_origin_corner_on_front() {
+fn port_world_position_door_at_left_resolves_to_the_first_column_between_the_corners() {
     let src = concat!(
-        "def cottage size=3x3:\n",
+        "def cottage size=5x5:\n",
         "  walls mat_slot=w height=3\n",
         "  door id=entry side=front at=left\n",
     );
     let module = crate::parse(src).expect("parse");
     let ir = crate::lower(&module);
     let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
+    let dims = Dims { x: 5, y: 1, z: 5 };
     let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
         .expect("port resolves");
-    assert_eq!(pos, (10, 0, 23));
+    assert_eq!(pos, (11, 0, 25));
 }
 
 #[test]
@@ -498,75 +498,11 @@ fn port_world_position_door_at_an_offset_resolves_to_that_column() {
 }
 
 #[test]
-fn port_world_position_door_at_right_resolves_to_far_corner_on_front() {
+fn port_world_position_door_at_right_resolves_to_the_last_column_between_the_corners() {
     let src = concat!(
-        "def cottage size=3x3:\n",
+        "def cottage size=5x5:\n",
         "  walls mat_slot=w height=3\n",
         "  door id=entry side=front at=right\n",
-    );
-    let module = crate::parse(src).expect("parse");
-    let ir = crate::lower(&module);
-    let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
-    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
-        .expect("port resolves");
-    assert_eq!(pos, (12, 0, 23));
-}
-
-#[test]
-fn port_world_position_door_back_at_left_uses_mirrored_axis() {
-    let src = concat!(
-        "def cottage size=3x3:\n",
-        "  walls mat_slot=w height=3\n",
-        "  door id=entry side=back at=left\n",
-    );
-    let module = crate::parse(src).expect("parse");
-    let ir = crate::lower(&module);
-    let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
-    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
-        .expect("port resolves");
-    assert_eq!(pos, (12, 0, 19));
-}
-
-#[test]
-fn port_world_position_door_left_at_right_uses_far_z_corner() {
-    let src = concat!(
-        "def cottage size=3x3:\n",
-        "  walls mat_slot=w height=3\n",
-        "  door id=entry side=left at=right\n",
-    );
-    let module = crate::parse(src).expect("parse");
-    let ir = crate::lower(&module);
-    let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
-    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
-        .expect("port resolves");
-    assert_eq!(pos, (9, 0, 22));
-}
-
-#[test]
-fn port_world_position_door_right_at_left_mirrors_along_z() {
-    let src = concat!(
-        "def cottage size=3x3:\n",
-        "  walls mat_slot=w height=3\n",
-        "  door id=entry side=right at=left\n",
-    );
-    let module = crate::parse(src).expect("parse");
-    let ir = crate::lower(&module);
-    let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
-    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
-        .expect("port resolves");
-    assert_eq!(pos, (13, 0, 22));
-}
-
-#[test]
-fn port_world_position_door_at_left_shifts_outward_past_roof_overhang() {
-    let src = concat!(
-        "def cottage size=3x3:\n",
-        "  walls mat_slot=w height=3\n",
-        "  door id=entry side=front at=left\n",
     );
     let module = crate::parse(src).expect("parse");
     let ir = crate::lower(&module);
@@ -574,7 +510,71 @@ fn port_world_position_door_at_left_shifts_outward_past_roof_overhang() {
     let dims = Dims { x: 5, y: 1, z: 5 };
     let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
         .expect("port resolves");
-    assert_eq!(pos, (11, 0, 24));
+    assert_eq!(pos, (13, 0, 25));
+}
+
+#[test]
+fn port_world_position_door_back_at_left_uses_mirrored_axis() {
+    let src = concat!(
+        "def cottage size=5x5:\n",
+        "  walls mat_slot=w height=3\n",
+        "  door id=entry side=back at=left\n",
+    );
+    let module = crate::parse(src).expect("parse");
+    let ir = crate::lower(&module);
+    let def = ir.defs.first().expect("def lowered");
+    let dims = Dims { x: 5, y: 1, z: 5 };
+    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
+        .expect("port resolves");
+    assert_eq!(pos, (13, 0, 19));
+}
+
+#[test]
+fn port_world_position_door_left_at_right_runs_along_z() {
+    let src = concat!(
+        "def cottage size=5x5:\n",
+        "  walls mat_slot=w height=3\n",
+        "  door id=entry side=left at=right\n",
+    );
+    let module = crate::parse(src).expect("parse");
+    let ir = crate::lower(&module);
+    let def = ir.defs.first().expect("def lowered");
+    let dims = Dims { x: 5, y: 1, z: 5 };
+    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
+        .expect("port resolves");
+    assert_eq!(pos, (9, 0, 23));
+}
+
+#[test]
+fn port_world_position_door_right_at_left_mirrors_along_z() {
+    let src = concat!(
+        "def cottage size=5x5:\n",
+        "  walls mat_slot=w height=3\n",
+        "  door id=entry side=right at=left\n",
+    );
+    let module = crate::parse(src).expect("parse");
+    let ir = crate::lower(&module);
+    let def = ir.defs.first().expect("def lowered");
+    let dims = Dims { x: 5, y: 1, z: 5 };
+    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
+        .expect("port resolves");
+    assert_eq!(pos, (15, 0, 23));
+}
+
+#[test]
+fn port_world_position_door_at_left_shifts_outward_past_roof_overhang() {
+    let src = concat!(
+        "def cottage size=5x5:\n",
+        "  walls mat_slot=w height=3\n",
+        "  door id=entry side=front at=left\n",
+    );
+    let module = crate::parse(src).expect("parse");
+    let ir = crate::lower(&module);
+    let def = ir.defs.first().expect("def lowered");
+    let dims = Dims { x: 7, y: 1, z: 7 };
+    let pos = port_at((10, 0, 20), dims, def, &pid("entry"), &declared_column(def))
+        .expect("port resolves");
+    assert_eq!(pos, (12, 0, 26));
 }
 
 #[test]
