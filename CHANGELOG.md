@@ -47,8 +47,9 @@
 - *(redstone)* `TilePort::Feedback` and `MIN_COUNTER_VOID` are gone, and `cairn synth`'s JSON lists
   no `feedback` input on a `counter`'s tile: the tile holds its own feedback, so no net of the
   circuit runs back to it and its reservation needs the layers any other does, `MIN_VOID`.
-- *(core)* `intent::MIN_COUNTER_VOID` is gone. A reservation needs `intent::MIN_VOID` layers,
-  whatever its logic holds.
+- *(core)* `intent::CircuitRegionDefect::{VoidMissing, VoidNotInteger, VoidBelowOne, VoidTooLarge}`
+  are replaced by `Void { defect }`, whose new `intent::VoidDefect` says why `void=` reserves no
+  layer, so a pattern or literal of any of the four no longer compiles.
 
 - *(formats)* `diff_blocks::Compared` gains `by_id_alone`, the blocks the source builds that the
   comparison reads by its Bedrock id alone, as the new `bedrock_structure::ReadByIdAlone`, so a
@@ -99,7 +100,10 @@
 
   Listed here rather than as a fix under `spec/compatibility` "What is not covered by tier":
   `spec/redstone` "Edition differences" named sensors as the only blocks that power that cell, so
-  the build did what the spec said, and the spec changed.
+  the build did what the spec said, and the spec changed. The redstone DSL has been Stable since
+  2026.12.0, and no release warned of this first: it breaks without the `W_DEPRECATED` window
+  `spec/compatibility` "Stable" promises, since such a block powers the actuator in the game
+  whatever the circuit's logic says.
 
 - *(redstone)* `verify_portable` takes the `ScopedEditionNetlistIr` of the circuit first and no
   `Edition`, which it reads from that netlist. Pass what `compile_edition_netlist` returns.
@@ -139,7 +143,20 @@
   Listed here rather than as a fix under `spec/compatibility` "What is not covered by tier":
   `spec/redstone` "Place-and-route" let a sensor, and with it any block that gives power, stand
   beside the cell a riser powers, and said nothing of power that reaches an actuator through a
-  block beside it, so the build did what the spec said, and the spec changed.
+  block beside it, so the build did what the spec said, and the spec changed. The redstone DSL has
+  been Stable since 2026.12.0, and no release warned of this first: it breaks without the
+  `W_DEPRECATED` window `spec/compatibility` "Stable" promises, since such a block powers the
+  actuator in the game whatever the circuit's logic says.
+
+- *(core)* `block_array::UnknownId`, `diagnostic::DiagnosticData::UnknownId` and
+  `resolve::UnsupportedReason::AbsentFromEdition` have a new field, `mapped`, the blocks the Bedrock
+  state map pairs with the id, so a struct literal or a pattern naming every field no longer
+  compiles: add `mapped: Vec::new()`.
+- *(core)* `lock::HashParseError::NonHexChar { index }` is replaced by
+  `NotLowerHexDigit { index, found }`, which carries the character too, so a pattern or literal of
+  the old variant no longer compiles.
+- *(core)* `resolve::ResolvedMemberBinding` has a private field, so a struct literal of it no
+  longer compiles outside the crate.
 
 - *(core)* `block_array::UnknownId` and `check::DiagnosticData::UnknownId` have a new field,
   `refused`, each alias and the suggestion with the written pairs it does not take, so a struct
@@ -163,16 +180,24 @@
 - *(core)* `ParseError` gains `BlockIdInSlotRow`, which a slot row binding a block id is now refused
   with instead of `ParseError::Syntax`. Its `user_message()` and `Display` offer a canonical token
   in general, no longer `@stone` for `minecraft:stone`.
-- *(core)* With no vocabulary, as through `resolve::resolve` and `check::check`,
-  `E_UNKNOWN_SLOT_TARGET` no longer offers a word as a token; `resolve::resolve_suggesting`
-  answers it from one.
 
 - *(formats)* `build::every_edition::refused_by_every_edition` takes a
   `build::circuits::EveryEdition`, the circuit findings of a build that weighed every edition, in
-  place of a `CircuitStage`, and reads each edition's circuit errors from it. A call passing a
-  `CircuitStage` no longer compiles: pass what `every_edition()` returns on
+  place of `circuits: bool`, and reads each edition's circuit errors from it. A call passing a
+  `bool` no longer compiles: pass what `every_edition()` returns on
   `EditionCircuits::build(&ir, None, None, stage)`, which is `None` for a build pinned to one
   edition.
+- *(formats)* `build::circuits::check_circuits` takes a fourth argument, `stage`, the new
+  `build::circuits::CircuitStage` that says how far each circuit is built. Pass
+  `CircuitStage::Laid` for the findings it reported before.
+- *(formats)* `portability::portability_for_java` takes a fifth argument, `bedrock_states`, the
+  Bedrock state maps an entry Java's tables refute is answered with; `None` answers none.
+- *(formats)* `build::finding::Finding` has a new required method, `span`, the primary span, and
+  `span_start` is provided from it, so an implementor adds `span`.
+- *(formats)* `lock_path::suggested_lock_path` is private. The new `lock_path::lock_name_fix`
+  returns the fix that names the path it suggests.
+- *(lsp)* `pin::PinnedTarget::version` is removed. `PinnedTarget::resolved` returns the
+  `ResolvedTarget`, whose `mc_version()` is that version.
 
 - *(core)* `resolve::UnsupportedEntry` has a new field, `states`, the palette entry's `key=value`
   pairs, which `resolve::UnsupportedReason::StatesUnmapped` no longer has. `cairn info --format
@@ -196,6 +221,27 @@
   UnspelledPainting, FrameCellTaken, UnmappedEnchantment, UnencodableEntity, MalformedNbt}` and
   `SchemError::BlockEntityWithoutId`.
 
+- *(core)* An entity, item or enchantment id the game cannot have is refused at its value, where
+  `cairn compile` wrote it and the game dropped what it named: one of the `minecraft` namespace
+  with an upper-case letter, such as `spawn type=Cat`, at any target, and one of another namespace
+  with one, such as `spawn type=mymod:Golem`, in a Java build. Write the id in lower case, or guard
+  a line of another namespace with `@edition bedrock`.
+- *(core)* A `spawn` whose `type=` names an entity its edition's pack lists as lacking, as
+  `spawn type=text_display` in a Bedrock build, is `E_PARITY_UNSUPPORTED`, where `cairn compile`
+  wrote an entity the game drops. Guard the line with `@edition java`.
+
+  Listed here rather than as fixes under `spec/compatibility` "What is not covered by tier":
+  `spec/entities` "Two tiers" wrote an item's id, an enchantment's and a `spawn`'s `type=` as
+  given, so the build did what the spec said, and the spec changed.
+
+- *(core)* A `connect` that names one port at both ends, as `connect a.door to a.door`, is refused
+  with the new `E_SELF_CONNECT`, where it compiled to a walkway file of one path block. Name the
+  port it means to join.
+
+  Listed here rather than as a fix under `spec/compatibility` "What is not covered by tier":
+  `spec/components-editing-sites` "Ports and `connect`" had no rule against joining a port to
+  itself, so the build did what the spec said, and the spec changed.
+
 ### Added
 
 - *(lsp)* report synthesis findings, from the build cairn check runs
@@ -203,6 +249,10 @@
 - *(formats)* [**breaking**] read a Java property a lift leaves out at its block's default state
 - *(core)* try the member nearest a region that builds its block in the suggested patch
 - *(lsp)* hover the keywords and keys of an edit line and a slot row's member form
+
+- *(core)* `resolve::resolve_suggesting` resolves as `resolve::resolve` does and answers a word
+  bound where a material token belongs from a `suggest::TokenVocabulary` as well;
+  `resolve::resolve` and `check::check` answer it from the member forms and abstract tokens alone.
 
 - *(formats)* The built-in Java pack carries `defaults.json`, each block's default state at each
   targetable version, extracted from the same `--reports` as its block tables. `cairn diff-blocks`
@@ -266,9 +316,12 @@
 - *(spec)* The specification leaves draft as `2027.1`, and with it M3 is reached: every example
   compiles clean for Java and loads in Minecraft. `.crn` syntax (chapters 5 to 9 and §10.7), the
   flags, JSON schemas and exit codes of `cairn compile`, `check` and `info`, the language server's
-  `cairn.info` and `cairn.diffBlocks`, the diagnostic codes and the tier-1 material vocabulary now
-  break only after a release that warns with `W_DEPRECATED`. Syntax a section flags subject to
-  change stays Evolving until the compiler builds it. From now on the specification carries the
+  commands, the diagnostic codes and the tier-1 material vocabulary now break only after a release
+  that warns with `W_DEPRECATED`. A command, flag or flag value stays Evolving for its first three
+  monthly minors, so what 2026.12.0 shipped, such as `cairn.info`, `cairn.diffBlocks` and
+  `cairn compile --structure-format`, turns Stable with 2027.3.0, and what
+  `cairn.diffBlocks` returns is the `cairn diff-blocks` JSON, which stays Evolving. Syntax a section
+  flags subject to change stays Evolving until the compiler builds it. From now on the specification carries the
   version of the monthly minor that ships it, and a file written against it may declare
   `@cairn 2027.1`; an existing `@cairn 2026.06` stays valid provenance.
 
@@ -678,14 +731,12 @@
 
 - *(core)* A `circuit` line whose `void=` is not a whole number from 1 to 4294967295 is refused
   with a message that names that range and what `void=` reserves, as is a line with no `void=`,
-  and both carry a fix offering `void=3`, or `void=4` when the logic holds a `counter`. A decimal,
-  a word or an integer past u32 was told that `void=` must be a non-negative integer that fits in
-  u32, a range that admits the `0` another message refused, and no message offered a value that
-  builds. A `def` no `place` reaches gets the same reason and fix, where its fix asked for an
-  integer `>= 3` even for a `counter`.
-- *(redstone)* A scope with logic and no `circuit` line is offered `void=4` when its logic holds a
-  `counter` and `void=3` otherwise, where it was asked for an integer `void=` >= 3 and a `counter`
-  given `void=3` was then refused for too few layers.
+  and both carry a fix offering `void=3`. A decimal, a word or an integer past u32 was told that
+  `void=` must be a non-negative integer that fits in u32, a range that admits the `0` another
+  message refused, and no message offered a value that builds. A `def` no `place` reaches gets the
+  same reason and fix, where its fix asked for an integer `>= 3`.
+- *(redstone)* A scope with logic and no `circuit` line is offered `void=3`, where it was asked for
+  an integer `void=` >= 3.
 
 - *(tree-sitter)* The comment lines that end a file below a body line are nodes of the tree, so an
   editor highlights them. A run of comment lines below a body line parses in time linear in its
@@ -1454,13 +1505,13 @@
   one it still needs adding to, since taking it as written leaves the other edition's build refusing
   the line. A slot only the logical theme declares beside its variants is no longer suggested.
 
-- *(core)* `E_UNKNOWN_SLOT_TARGET` offers a word as a token only when the built-in packs name it, as
-  written or in lower case, so `Oak_Planks` is answered with `@oak_planks` instead of
-  `@Oak_Planks`, which names no block. A Bedrock id is answered with the token of the block it
-  names, `acacia_standing_sign` with `@acacia_sign` and `lit_furnace` with `@furnace[lit=true]`, and
-  a Bedrock-only block with itself, `border_block` with `@border_block`. Past the member forms, only
-  an abstract token is offered by distance: a word such as `grass` is no longer answered with a
-  different block, `@glass`, that would build without a finding.
+- *(core)* `E_UNKNOWN_SLOT_TARGET` offers a token for the word it refuses, where it offered none. A
+  word the built-in packs name, as written or in lower case, is answered with its token, so
+  `Oak_Planks` gets `@oak_planks`. A Bedrock id is answered with the token of the block it names,
+  `acacia_standing_sign` with `@acacia_sign` and `lit_furnace` with `@furnace[lit=true]`, and a
+  Bedrock-only block with itself, `border_block` with `@border_block`. Past the member forms, only
+  an abstract token is offered by distance, so a word such as `grass` is not answered with a
+  different block, such as `@glass`, that would build without a finding.
 - *(core)* A slot row binding a block id offers the token each edition reads it as: its path where
   the Java pack has that block with the literal's states, else the block Bedrock writes as it, with
   the states that block pins, so `minecraft:darkoak_standing_sign` is answered with `@dark_oak_sign`
