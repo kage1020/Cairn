@@ -8,11 +8,14 @@ use crate::resolve::ScopeResolution;
 
 use crate::block_array::Dims;
 use crate::block_array::args::{diag_invalid_member, nonneg_int_or_ignore};
+use crate::block_array::geometry::Plot;
 use crate::block_array::material::TargetRegistry;
 
 use super::members::member_will_paint;
+use super::paint_set::Section;
 use super::roof_kind::{roof_draws, roof_rise};
 use super::rows::{Ground, Reach, highest_reach};
+use super::storey::level_line;
 use super::written::height_value;
 
 /// The roofs, and the member whose own rows reach highest, that widen or raise a body's extent past
@@ -35,12 +38,11 @@ impl<'a> Raisers<'a> {
         paints: impl Fn(&Member) -> bool,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
-        let (interior_w, interior_h) = ground.footprint;
         let widest = widest_roof(flattened, diagnostics);
         let overhang = widest.map_or(0, |(_, overhang)| overhang);
         Self {
             widest: widest.filter(|&(_, overhang)| overhang > 0),
-            tallest: tallest_roof(flattened, interior_w, interior_h, overhang)
+            tallest: tallest_roof(flattened, ground.footprint, overhang)
                 .filter(|&(_, rise)| rise > 0),
             highest: highest_reach(flattened, ground, |member| {
                 !needs_material(member) || paints(member)
@@ -125,51 +127,96 @@ impl<'a> Seat<'a> {
     }
 }
 
-/// The volume a body derives, and the members that set it.
+/// What the materials of a body resolve by: its scope, the target, and whether its theme is missing.
+pub(super) type Materials<'a> = (
+    Option<&'a ScopeResolution>,
+    Option<&'a dyn TargetRegistry>,
+    bool,
+);
+
+/// The volume a section derives, and the members that set it.
 pub(super) struct Volume<'a> {
     pub(super) raisers: Raisers<'a>,
     /// What a roof seats on, `None` when it lies on the base row.
     pub(super) seat: Option<Seat<'a>>,
-    pub(super) dims: Dims,
+    /// The row the section is measured from.
+    pub(super) base: u32,
+    /// The columns it stands on, from the low corner of the body's `size=`.
+    pub(super) footprint: Plot,
+    /// The `level` that writes those columns, `None` for the body's own section.
+    level: Option<&'a Member>,
 }
 
 impl<'a> Volume<'a> {
-    /// The volume of `flattened` on `ground`, its materials resolved by the scope, the target and
-    /// whether the theme is missing, reporting an unreadable `overhang=` on every roof.
+    /// The volume `flattened` derives in a section and its ground, its materials resolved by the
+    /// scope, the target and whether the theme is missing, reporting an unreadable `overhang=` on
+    /// every roof.
     pub(super) fn of(
         flattened: &'a [(u32, &'a Member)],
-        ground: Ground<'_>,
-        (scope, registry, theme_missing): (
-            Option<&'a ScopeResolution>,
-            Option<&'a dyn TargetRegistry>,
-            bool,
-        ),
+        (section, ground): (&Section<'a>, Ground<'_>),
+        (scope, registry, theme_missing): Materials<'a>,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
         let paints = |member: &Member| member_will_paint(member, scope, registry, theme_missing);
-        let raisers = Raisers::of(flattened, ground, paints, diagnostics);
-        let seat = Seat::of(flattened, ground, scope, registry, theme_missing);
-        let (width, depth) = ground.footprint;
-        let widened = |side: u32| side.saturating_add(raisers.overhang().saturating_mul(2));
-        let dims = Dims {
-            x: widened(width),
-            y: 1u32
-                .saturating_add(seat.map_or(0, Seat::row))
-                .saturating_add(raisers.rise())
-                .max(raisers.own_rows()),
-            z: widened(depth),
-        };
         Self {
-            raisers,
-            seat,
-            dims,
+            raisers: Raisers::of(flattened, ground, paints, diagnostics),
+            seat: Seat::of(flattened, ground, scope, registry, theme_missing),
+            base: section.base,
+            footprint: section.footprint,
+            level: section.level,
         }
     }
 
-    /// The row a roof seats on, `0` with nothing to hold it up.
-    pub(super) fn seat_row(&self) -> u32 {
-        self.seat.map_or(0, Seat::row)
+    /// The section as a message names it: "the struct", or `` `level id=wing at=5,0,2` ``.
+    pub(super) fn named(&self) -> String {
+        self.level
+            .map_or_else(|| "the struct".to_owned(), level_line)
     }
+
+    /// The `level` with the base row `y` its members stand under, as a message names it.
+    pub(super) fn level_named(&self, y: u32) -> String {
+        self.level.map_or_else(
+            || format!("`level y={y}`"),
+            |level| format!("`level {}`", level.level_placing()),
+        )
+    }
+
+    /// The row a roof seats on, the base row with nothing to hold it up.
+    pub(super) fn seat_row(&self) -> u32 {
+        self.seat.map_or(self.base, Seat::row)
+    }
+
+    /// The `y` extent it reaches: to its own rows alone with neither a roof nor what holds one up.
+    pub(super) fn rows(&self) -> u32 {
+        let built = match (self.seat, self.raisers.rise()) {
+            (None, 0) => 1,
+            (_, rise) => 1u32.saturating_add(self.seat_row()).saturating_add(rise),
+        };
+        built.max(self.raisers.own_rows())
+    }
+
+    /// How many columns its roofs reach past the `size` footprint of its body, on the side they
+    /// reach furthest.
+    pub(super) fn ring(&self, size: (u32, u32)) -> u32 {
+        self.footprint.ring(self.raisers.overhang(), size)
+    }
+}
+
+/// The block array `volumes`, the sections of a body of `size`, derive together, and how many
+/// cells of it lie past the body's footprint on each side.
+pub(super) fn extent(volumes: &[Volume<'_>], size: (u32, u32)) -> (Dims, u32) {
+    let ring = volumes
+        .iter()
+        .map(|volume| volume.ring(size))
+        .max()
+        .unwrap_or(0);
+    let widened = |side: u32| side.saturating_add(ring.saturating_mul(2));
+    let dims = Dims {
+        x: widened(size.0),
+        y: volumes.iter().map(Volume::rows).max().unwrap_or(1),
+        z: widened(size.1),
+    };
+    (dims, ring)
 }
 
 /// The first of `terms` with the largest value, or `None` with none.
@@ -255,12 +302,11 @@ fn widest_roof<'a>(
 /// overhang-inflated box.
 fn tallest_roof<'a>(
     flattened: &[(u32, &'a Member)],
-    interior_w: u32,
-    interior_h: u32,
+    footprint: Plot,
     overhang: u32,
 ) -> Option<(&'a Member, u32)> {
-    let roof_w = interior_w.saturating_add(overhang.saturating_mul(2));
-    let roof_h = interior_h.saturating_add(overhang.saturating_mul(2));
+    let roof_w = footprint.w.saturating_add(overhang.saturating_mul(2));
+    let roof_h = footprint.h.saturating_add(overhang.saturating_mul(2));
     largest(
         flattened
             .iter()

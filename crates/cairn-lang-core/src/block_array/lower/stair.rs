@@ -10,12 +10,12 @@ use crate::block_array::args::{
     NonNegRead, diag_deferred_member_noted, diag_invalid_member, ident_or_ignore,
     nonneg_int_or_refuse,
 };
-use crate::block_array::geometry::{Declared, outer_face};
-use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
+use crate::block_array::geometry::{Cell, Declared, outer_face};
+use crate::block_array::openings::WallSide;
 use crate::block_array::roof::{
     STAIR_BASE_ID, StairShape, inward_compass, shed_high_side, stair_state,
 };
-use crate::block_array::{Bbox, Compass, PaletteIndex};
+use crate::block_array::{Bbox, Compass};
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
@@ -123,7 +123,7 @@ fn draw_eave_band(
             return false;
         }
     };
-    let Some(y_world) = eave_row(member, y_offset, ctx, diagnostics) else {
+    let Some(y_world) = eave_row(member, side, y_offset, ctx, diagnostics) else {
         return false;
     };
     let resolved = match resolve_member_state(
@@ -136,6 +136,11 @@ fn draw_eave_band(
         MemberState::Bound(state) => Some(state),
         MemberState::Unbound => None,
         MemberState::Refused => return false,
+    };
+    let band = eave_band(side, y_world, ctx);
+    let Some(&anchor) = band.first() else {
+        diagnostics.push(no_room_outside(member, side));
+        return false;
     };
     let Ok(stair_id) = geometry_material_id(
         member,
@@ -153,7 +158,14 @@ fn draw_eave_band(
     let mut state = stair_state(&stair_id, facing, half, shape);
     keep_waterlogged(&mut state.properties, waterlogged);
     let idx = palette.intern(state);
-    paint_eave_band(side, y_world, idx, ctx, canvas);
+    canvas.declare(Declared {
+        anchor,
+        bbox: Bbox::around(band.iter().copied()).unwrap_or(Bbox::cell(anchor)),
+        host_face: Some(outer_face(side)),
+    });
+    for cell in band {
+        canvas.paint(cell, || idx);
+    }
     true
 }
 
@@ -230,6 +242,7 @@ impl EaveStates<'_> {
 /// even when a `roof` or `walls` member that would have held it paints nothing too.
 fn eave_row(
     member: &Member,
+    side: WallSide,
     y_offset: u32,
     ctx: &StructCtx<'_>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -241,14 +254,16 @@ fn eave_row(
     };
     let y_world = y_local.saturating_add(y_offset);
     let written = &ctx.written;
-    if written.overhang == 0 {
+    if ctx.written_room(side) == 0 {
         diagnostics.push(diag_invalid_member(
             member,
             "eave `stair` has no overhang to sit in: no roof on this struct has an `overhang=` of at least 1".to_owned(),
             vec![
-                "an eave band sits one voxel outside the wall, in the ring a roof's `overhang=` \
-                 adds; give a `roof` in the struct's body an `overhang=` of at least 1"
-                    .to_owned(),
+                format!(
+                    "an eave band sits one voxel outside the wall, in the ring a roof's \
+                     `overhang=` adds; give a `roof` in {} an `overhang=` of at least 1",
+                    ctx.roof_home(),
+                ),
             ],
         ));
         return None;
@@ -266,7 +281,7 @@ fn eave_row(
         ))
     } else if above_written {
         Some((past_the_struct(), ROOF_SHAPE_UNREAD.to_owned()))
-    } else if ctx.overhang == 0 {
+    } else if ctx.room(side) == 0 {
         // The overhang a roof draws, not the `overhang=` written: a roof that draws nothing gives
         // none.
         Some((
@@ -323,32 +338,18 @@ fn above_the_struct(member: &Member, y_world: u32, ctx: &StructCtx<'_>) -> Diagn
     diag_invalid_member(member, past_the_struct(y_world, ctx), notes)
 }
 
-/// Paint `idx` along the whole `side` wall at `y_world`, one voxel out in the overhang column.
-fn paint_eave_band(
-    side: WallSide,
-    y_world: u32,
-    idx: PaletteIndex,
-    ctx: &StructCtx<'_>,
-    canvas: &mut MemberCanvas<'_>,
-) {
-    let length = wall_length(side, ctx.interior_w, ctx.interior_h);
-    let band: Vec<(u32, u32, u32)> = (0..length)
+/// The cells along the `side` wall at `y_world`, one voxel out in the overhang column, that no other
+/// section of the body reaches.
+fn eave_band(side: WallSide, y_world: u32, ctx: &StructCtx<'_>) -> Vec<Cell> {
+    (0..ctx.footprint.wall_length(side))
         .filter_map(|u| {
-            let Some((wx, _wy, wz)) = wall_local_to_grid(
-                side,
-                u,
-                y_world,
-                ctx.overhang,
-                ctx.interior_w,
-                ctx.interior_h,
-                ctx.dims,
-            ) else {
+            let Some((wx, _wy, wz)) = ctx.wall_cell(side, u, y_world) else {
                 // INVARIANT(wall-grid-validated): `u` is on the wall; `eave_row` checked `y_world`.
                 debug_assert!(
                     false,
                     "eave stair cell u={u} y={y_world} on the {} wall is outside the wall grid; \
                      the band's `u < wall_length` / `y_world < dims.y` checks stopped agreeing \
-                     with `wall_local_to_grid`",
+                     with `StructCtx::wall_cell`",
                     side_name(side),
                 );
                 return None;
@@ -356,18 +357,21 @@ fn paint_eave_band(
             let (x, z) = shift_outward(side, wx, wz);
             Some((x, y_world, z))
         })
-        .collect();
-    let (Some(&anchor), Some(bbox)) = (band.first(), Bbox::around(band.iter().copied())) else {
-        return;
-    };
-    canvas.declare(Declared {
-        anchor,
-        bbox,
-        host_face: Some(outer_face(side)),
-    });
-    for cell in band {
-        canvas.paint(cell, || idx);
-    }
+        .filter(|&cell| ctx.hulls.leaves_clear(ctx.index, cell))
+        .collect()
+}
+
+/// The refusal of a stair every cell of whose band another section of the body reaches.
+fn no_room_outside(member: &Member, side: WallSide) -> Diagnostic {
+    let name = side_name(side);
+    diag_invalid_member(
+        member,
+        format!(
+            "eave `stair` has no cell to sit in: the body's other levels take every cell along the \
+             {name} wall on its row"
+        ),
+        vec!["name a `side=` that stands clear of them, or move the stair with `y=`".to_owned()],
+    )
 }
 
 /// Shift a wall voxel's `(x, z)` one voxel along the wall's outward normal.

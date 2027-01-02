@@ -174,6 +174,10 @@ pub(super) fn plan_door(
         .then(|| door_course_refusal(member, base_row, y_offset, ctx)),
         OpenedWall::Inner(wall) => wall.door_rows_refusal(member, base_row, ctx),
     });
+    let outside_the_wall = outside_the_wall.or_else(|| {
+        let ((wall, at, ..), row) = line.zip(base_row)?;
+        left_out_refusal(member, wall, &[(at, 1)], (row, DOOR_HEIGHT), ctx)
+    });
     let in_wall = line.is_some() && outside_the_wall.is_none();
     diagnostics.extend(outside_the_wall);
     let id = door_block_id(member, ctx, diagnostics)
@@ -301,8 +305,9 @@ fn door_course_refusal(
         return diag_invalid_member(
             member,
             format!(
-                "door under `level y={y_offset}` opens past the highest row a build can address \
-                 (the walls occupy {})",
+                "door under {} opens past the highest row a build can address (the walls occupy \
+                 {})",
+                ctx.level_named(y_offset),
                 written.walls,
             ),
             vec![
@@ -544,6 +549,15 @@ pub(super) fn plan_window(
         );
         return WindowPlan::Refused;
     };
+    let mut stamps: Vec<(u32, u32)> = (0..repeat)
+        .map(|i| (offset.saturating_add(step.saturating_mul(i)), sw))
+        .collect();
+    let mirror = (sym == Some(true)).then(|| (mirror_column(args, len), sw));
+    let cut: Vec<(u32, u32)> = stamps.iter().copied().chain(mirror).collect();
+    if let Some(refusal) = left_out_refusal(member, wall, &cut, (y_start, sh), ctx) {
+        diagnostics.push(refusal);
+        return WindowPlan::Refused;
+    }
     // Resolved after the geometry checks, so a refused window names no material.
     let fill = if member.mat_slot.is_some() {
         let resolved = resolve_member_state(
@@ -560,10 +574,6 @@ pub(super) fn plan_window(
     } else {
         None
     };
-    let mut stamps: Vec<(u32, u32)> = (0..repeat)
-        .map(|i| (offset.saturating_add(step.saturating_mul(i)), sw))
-        .collect();
-    let mirror = (sym == Some(true)).then(|| (mirror_column(args, len), sw));
     if mirror.is_some() {
         let mirrored = window_mirror(member, wall.name(ctx), args, len, diagnostics);
         stamps.extend(mirrored.map(|mirror| (mirror, sw)));
@@ -578,6 +588,41 @@ pub(super) fn plan_window(
         fill,
         arch,
     })
+}
+
+/// The finding that refuses an opening cut in `wall` at the `(offset, width)` rectangles `stamps`,
+/// `height` rows from `row` up, where the wall is left out inside another section's room, or `None`.
+fn left_out_refusal(
+    member: &Member,
+    wall: OpenedWall,
+    stamps: &[(u32, u32)],
+    (row, height): (u32, u32),
+    ctx: &StructCtx<'_>,
+) -> Option<Diagnostic> {
+    let OpenedWall::Outer(_) = wall else {
+        return None;
+    };
+    let rows = row..row.saturating_add(height);
+    let cells = stamps.iter().flat_map(|&(offset, width)| {
+        let columns = offset..offset.saturating_add(width);
+        let rows = rows.clone();
+        columns.flat_map(move |u| rows.clone().map(move |v| (u, v)))
+    });
+    let (u, room) = cells
+        .filter_map(|(u, v)| Some((u, wall.cell(u, v, ctx)?)))
+        .find_map(|(u, cell)| Some((u, ctx.hulls.room_over(ctx.index, cell)?)))?;
+    let (keyword, name) = (member.role.keyword(), wall.name(ctx));
+    Some(diag_invalid_member(
+        member,
+        format!(
+            "{keyword} is cut in column {u} of the `{name}` wall, which stands open there, inside \
+             the walls of {room}"
+        ),
+        vec![format!(
+            "footprints that overlap open into one room, so no wall of one stands inside another; \
+             move the {keyword} along the wall to where it stands, or drop it"
+        )],
+    ))
 }
 
 /// A window's `repeat=` and `step=`, or `None` after the finding that refuses the window.
@@ -707,7 +752,7 @@ fn window_course_refusal(
         let (from, lower) = match y_start {
             Some(start) => (format!("y={start}"), "the window"),
             None => (
-                format!("y={} under `level y={y_offset}`", args.row),
+                format!("y={} under {}", args.row, ctx.level_named(y_offset)),
                 "the window or its `level`",
             ),
         };

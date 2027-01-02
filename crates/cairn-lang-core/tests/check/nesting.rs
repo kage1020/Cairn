@@ -82,8 +82,8 @@ fn a_member_nested_under_a_geometry_member_is_reported() {
             ),
             (
                 None,
-                "only `level y=N` groups members inside a `struct` or `def` body — move these out \
-                 to the enclosing body, or into a `level`",
+                "only a `level` groups members inside a `struct` or `def` body — move these out to \
+                 the enclosing body, or into a `level`",
             ),
             (None, NOT_GONE),
         ],
@@ -332,30 +332,46 @@ fn an_empty_level_inside_a_level_beside_lines_a_guard_refuses_is_reported_at_its
 
 #[test]
 fn a_level_without_a_usable_offset_is_reported() {
+    const ROW: &str =
+        "write `y=N`, where N is a non-negative integer height above the body's floor";
     // No value position reads a `-`, so `y=-3` fails in the parser.
-    for (y, reason) in [
-        ("", "`level` has no `y=` offset"),
+    for (place, reason, advised) in [
+        (
+            "",
+            "`level` has no `y=` or `at=`",
+            "add `y=N`, where N is a non-negative integer height above the body's floor, or \
+             `at=x,y,z size=WxH` to stand them on a footprint of their own",
+        ),
         (
             " y=abc",
             "the `level`'s `y=` is identifier `abc`, not a row",
+            ROW,
         ),
         (
             " y=99999999999",
             "the `level`'s `y=` is integer `99999999999`, not a row",
+            ROW,
         ),
         (
             " y=plain",
             "the `level`'s `y=` is identifier `plain`, not a row",
+            ROW,
         ),
         (
             " y=1,2,3",
             "the `level`'s `y=` is coordinate `1,2,3`, not a row",
+            ROW,
+        ),
+        (
+            " at=corner size=3x3",
+            "the `level`'s `at=` is identifier `corner`, not a cell",
+            "write `at=x,y,z`, the low corner of the footprint its `size=` gives and the row it \
+             stands on",
         ),
     ] {
-        let advice_verb = if y.is_empty() { "add" } else { "write" };
         let src = format!(
             "{PRELUDE}struct s size=5x5\n  floor mat_slot=floor\n  \
-             level{y}\n    walls class=outer mat_slot=wall height=3\n"
+             level{place}\n    walls class=outer mat_slot=wall height=3\n"
         );
         let d = one_of_code(&src, DiagnosticCode::UnsupportedNesting);
         assert_eq!(
@@ -364,16 +380,9 @@ fn a_level_without_a_usable_offset_is_reported() {
                 "{reason} to place its children at: the 1 member indented under it produces no \
                  blocks"
             ),
-            "for `level{y}`",
+            "for `level{place}`",
         );
-        assert_eq!(
-            advice(&d),
-            format!(
-                "{advice_verb} `y=N`, where N is a non-negative integer height above the body's \
-                 floor"
-            ),
-            "for `level{y}`",
-        );
+        assert_eq!(advice(&d), advised, "for `level{place}`");
     }
 }
 
@@ -624,7 +633,7 @@ fn a_raw_repeat_reads_the_raw_members_under_it_and_reports_any_other_line() {
                     ),
                     (
                         None,
-                        "only `level y=N` groups members inside a `struct` or `def` body — move \
+                        "only a `level` groups members inside a `struct` or `def` body — move \
                          these out to the enclosing body, or into a `level`",
                     ),
                     (None, NOT_GONE),

@@ -129,7 +129,9 @@ A **coordinate triple** is three integers joined by `,` with nothing between the
 `at=4,3,2` or `from=1,1,1`. It names one cell of the scope it is written in, in the frame the
 scope's member lines are measured in ([Open Issues](/spec/open-issues/)): `x` along the `size=`
 footprint's `W` from its low-`x` corner, `z` along its `H` from its low-`z` corner, and `y` up from
-the base plane, or from the `level`'s under `level y=N`. A cell named this way shifts with a roof's
+the base plane, or from the `level`'s under `level y=N`. Under a `level` on a footprint of its own
+all three count from that footprint's low corner ([Compilation Model
+§4.7](/spec/compilation/#a-level-on-its-own-footprint)). A cell named this way shifts with a roof's
 `overhang=`, as every member does. No component is negative, since none counts back past the low
 corner, and each is read under the same ceiling as any integer. A key a later chapter defines as a
 distance rather than a cell, such as the `step=` of `raw_repeat` ([Materials and Themes
@@ -156,6 +158,8 @@ keys read a triple, and no other key does:
 - the `from=` and `to=` of a `fill` ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)), a
   `raw_fill` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)) and an `arch`
   ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override));
+- the `at=` of a `level` ([Compilation Model
+  §4.7](/spec/compilation/#a-level-on-its-own-footprint));
 - the `at=` of a `raw_block` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)),
   a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)), a `column`, a `trapdoor`, a
   `note_block`, a `sign` and a `bed` ([Blockstate Model
@@ -329,7 +333,7 @@ walled off with an inner wall ([§5.4](#54-selectors)) and laid out with `inside
 furniture library. See [Open Issues
 §15.1](/spec/open-issues/#151-choices-to-settle-at-implementation-time).)
 
-Inside a body, `level y=N` is the only member that groups other members, and only in a `struct` or a
+Inside a body, a `level` is the only member that groups other members, and only in a `struct` or a
 `def`. A `raw_repeat` holds lines too, but only the `raw_block` and `raw_fill` lines it writes
 again, each indented under it on a line of its own ([Materials and Themes
 §7.4](/spec/materials-themes/#74-raw-blocks)); any other line under it is `E_UNSUPPORTED_NESTING`,
@@ -348,8 +352,8 @@ lines stand in the body around it, and it holds only the escape-hatch layer: raw
 Tier 0 parts, and an entity's line that writes `nbt=` ([Versioning and Editions
 §10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)).
 
-[Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation) defines what
-`y=N` means to each grouped member.
+[Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation) defines what a
+level's `y=N`, or its `at=X,Y,Z size=WxH`, means to each grouped member.
 
 **Which keywords a body accepts** follows the same split. A `struct` / `def` body describes one
 building's geometry: `floor`, `walls`, `fill`, `door`, `window`, `roof`, `stair`, `beam`, `column`,
@@ -613,11 +617,12 @@ first: `window@front[0]`, or `level[1].window@front[0]` for a window under a `le
   order of where they stand:
   1. along the wall: `offset=`, or else the column a door anchor in `at=` names
      ([§5.4](#54-selectors)) on the wall the line names, which runs the `W` of `size=` for `front`
-     and `back` and its `H` for `left` and `right`. A line that writes neither, or whose `at=`
-     names a wall or a cell, stands at 0. A window counts by its `offset=` as written, which with
-     `anchor=` is the column of the cell the anchor names, not its first column;
-  2. then up: `y=`, 0 when absent, so `level`s count from the lowest; a window's `y=` counts as
-     written too;
+     and `back` and its `H` for `left` and `right`, that `size=` being the `level`'s where the one
+     the line stands under writes one. A line that writes neither, or whose `at=` names a wall or a
+     cell, stands at 0. A window counts by its `offset=` as written, which with `anchor=` is the
+     column of the cell the anchor names, not its first column;
+  2. then up: `y=`, or the `Y` of a `level`'s `at=`, 0 when absent, so `level`s count from the
+     lowest; a window's `y=` counts as written too;
   3. then the cell a coordinate `at=X,Y,Z` names, or else the box `from=` and `to=` span, whichever
      end is written first: its low corner, then its high corner, each compared by `y`, then `z`,
      then `x`. A line that writes none of them stands at `0,0,0`.
@@ -810,9 +815,12 @@ server shows the entry's own line on hover.
   - **`at=`.** The wall it hangs on: `inside.<side>`.
   - **`offset=`.** The wall column it hangs on.
   - **`to_level=`.** The `id=` of the `level` it climbs to, or the next one up without one.
-- **`level`.** Groups the members under it, lifting each of them `y=` rows above the base plane.
-  See [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
+- **`level`.** Groups the members under it, lifting each of them `y=` rows above the base plane, or
+  standing them on a footprint of their own. See [Compilation Model
+  §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
   - **`y=`.** How many rows above the base plane its members stand.
+  - **`at=`.** The low corner of a footprint of its own, a coordinate triple, in place of `y=`.
+  - **`size=`.** That footprint, `WxH`, inside the struct's.
 - **`pressure_plate`.** A pressure plate by a wall, a sensor. See
   [Redstone §14.2](/spec/redstone/#142-signal-binding).
   - **`at=`.** The wall and the face of it: `inside.<side>` or `<side>.outside`.

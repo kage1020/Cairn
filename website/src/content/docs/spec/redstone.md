@@ -519,8 +519,8 @@ room.crn:5:3:   note: the `minecraft:glass` under the pressure_plate `p` is laid
   note: Fix: set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`
 ```
 
-A `level` whose `y=` is above 0 stands each member under it that many rows over its own `y=`, so no
-`y=` the member is written with brings it down to the floor row. The message names the `level`
+A `level` whose base row is above 0 stands each member under it that many rows over its own `y=`, so
+no `y=` the member is written with brings it down to the floor row. The message names the `level`
 beside the row, and the fix moves the component out of the `level` to the scope's top level. Where
 `level y=1` stands a pressure plate, an observer or an actuator but a door at `y = 1`, a row it
 reaches the circuit from, the fix first offers what that row needs: a floor block that passes power

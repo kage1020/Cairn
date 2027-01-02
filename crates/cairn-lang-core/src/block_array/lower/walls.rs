@@ -1,18 +1,19 @@
 //! Painting a `walls` member: its `height=` rows, and with `to_roof=true` the rows between them
 //! and the roof (`spec/compilation` "Gable roof voxel rules").
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
-use crate::intent::{BindingKey, Member, MemberRole};
+use crate::intent::{BindingKey, Member};
 
-use crate::block_array::args::{CHANGING_RELEASE, deprecated, member_or_slot_span, read_or_ignore};
-use crate::block_array::geometry::Declared;
+use crate::block_array::args::{
+    CHANGING_RELEASE, deprecated, diag_invalid_member, member_or_slot_span, read_or_ignore,
+};
+use crate::block_array::geometry::{Declared, Plot};
 
 use super::canvas::{LazySlot, MemberCanvas, ScopePalette};
 use super::members::{StructCtx, bound_block, resolve_member_state};
-use super::roof_fill::roof_cells;
 use super::sizing::wall_height;
 
 /// Why a `walls` member paints nothing, as the note on a value of its line that was not read.
@@ -92,19 +93,12 @@ fn raise_walls(
         .min(ctx.dims.y.saturating_sub(1));
     let ring = ring(ctx);
     let undersides = match to_roof {
-        Some(true) => {
-            diagnostics.extend(routed_past(member, end, ctx));
-            roof_undersides(end, ctx)
-        }
-        Some(false) => HashMap::new(),
-        None => {
-            diagnostics.extend(stopped_short(member, end, &ring, ctx));
-            HashMap::new()
-        }
+        Some(true) => undersides(end, ctx),
+        _ => None,
     };
     let top_of = |column: (u32, u32)| {
         undersides
-            .get(&column)
+            .and_then(|undersides| undersides.get(&column))
             .map_or(end, |row| row.saturating_sub(1))
     };
     let reach = ring
@@ -112,82 +106,68 @@ fn raise_walls(
         .map(|&(column, _)| top_of(column))
         .max()
         .unwrap_or(end);
+    let reached = (start..=reach).flat_map(|y| ring.iter().map(move |&ends| (y, ends)));
+    let (kept, left): (Vec<_>, Vec<_>) = reached
+        .filter(|&(y, (column, _))| y <= top_of(column))
+        .map(|(y, ((x, z), corner))| ((x, y, z), corner))
+        .partition(|&(cell, _)| ctx.hulls.walled_by(cell) == Some(ctx.index));
+    let mut rooms = left
+        .iter()
+        .filter_map(|&(cell, _)| ctx.hulls.room_over(ctx.index, cell));
+    if kept.is_empty()
+        && let Some(room) = rooms.next()
+    {
+        diagnostics.push(inside_a_room(member, room));
+        return Err(Unbuilt::Line);
+    }
+    match to_roof {
+        Some(true) => diagnostics.extend(routed_past(member, end, ctx)),
+        Some(false) => {}
+        None => diagnostics.extend(stopped_short(member, end, &ring, ctx)),
+    }
     canvas.declare(Declared::boxed(ctx.footprint_box(start, reach), None));
-    for y in start..=reach {
-        for &((x, z), corner) in &ring {
-            if y > top_of((x, z)) {
-                continue;
-            }
-            let slot = match &mut trim {
-                Some(trim) if corner => trim,
-                _ => &mut wall,
-            };
-            canvas.paint((x, y, z), || slot.intern(palette));
-        }
+    for (cell, corner) in kept {
+        let slot = match &mut trim {
+            Some(trim) if corner => trim,
+            _ => &mut wall,
+        };
+        canvas.paint(cell, || slot.intern(palette));
     }
     Ok(())
 }
 
-/// Each `(x, z)` column of the footprint a plane on row `row` leaves out: one whose wall holds the
-/// row, and one the row passes over the roof's slope at.
-pub(super) fn closed_columns(row: u32, ctx: &StructCtx<'_>) -> HashSet<(u32, u32)> {
-    let ring = || ring(ctx).into_iter().map(|(column, _)| column);
-    if ctx.wall_column.contains_rows(row, 1) {
-        return ring().collect();
-    }
-    if row <= ctx.seat || row > ctx.seat.saturating_add(ctx.rise) {
-        return HashSet::new();
-    }
-    let undersides = roof_undersides(ctx.seat, ctx);
-    let over_the_slope = undersides
-        .iter()
-        .filter(|&(_, underside)| row > *underside)
-        .map(|(column, _)| *column);
-    let in_a_risen_wall = ring().filter(|column| {
-        ctx.walls_rise
-            && undersides
-                .get(column)
-                .is_some_and(|underside| row < *underside)
-    });
-    over_the_slope.chain(in_a_risen_wall).collect()
+/// The refusal of walls no cell of which is built, lying in the room `room`.
+fn inside_a_room(member: &Member, room: &str) -> Diagnostic {
+    diag_invalid_member(
+        member,
+        format!("none of these walls is built: they stand inside the walls of {room}"),
+        vec![
+            "footprints that overlap open into one room, so no wall of one stands inside \
+             another; to divide a room, lay each inner wall as a `fill` one cell thick along x or \
+             z"
+            .to_owned(),
+        ],
+    )
 }
 
 /// Each column of the wall ring as its `(x, z)` in the block array, with whether two wall faces
 /// meet on it.
 fn ring(ctx: &StructCtx<'_>) -> Vec<((u32, u32), bool)> {
-    let mut columns = Vec::new();
-    for z_local in 0..ctx.interior_h {
-        for x_local in 0..ctx.interior_w {
-            let on_a_side = x_local == 0 || x_local + 1 == ctx.interior_w;
-            let on_an_end = z_local == 0 || z_local + 1 == ctx.interior_h;
-            if on_a_side || on_an_end {
-                let column = (ctx.overhang + x_local, ctx.overhang + z_local);
-                columns.push((column, on_a_side && on_an_end));
-            }
-        }
-    }
-    columns
+    let Plot { low, w, h } = ctx.footprint;
+    let at_an_end = |at: u32, low: u32, length: u32| at == low || at + 1 == low + length;
+    ctx.footprint
+        .columns()
+        .filter_map(|(x, z)| {
+            let (on_a_side, on_an_end) = (at_an_end(x, low.0, w), at_an_end(z, low.1, h));
+            (on_a_side || on_an_end).then_some(((x, z), on_a_side && on_an_end))
+        })
+        .collect()
 }
 
-/// The lowest row a roof draws on over each `(x, z)` column, for walls that end at row `end`:
-/// none unless that row is the wall top.
-fn roof_undersides(end: u32, ctx: &StructCtx<'_>) -> HashMap<(u32, u32), u32> {
-    let mut undersides = HashMap::new();
-    if end != ctx.seat {
-        return undersides;
-    }
-    let roofs = ctx
-        .paint_set
-        .iter()
-        .map(|&(_, member)| member)
-        .filter(|member| matches!(member.role, MemberRole::Roof));
-    for (x, y, z) in roofs.flat_map(|roof| roof_cells(roof, ctx)) {
-        undersides
-            .entry((x, z))
-            .and_modify(|row: &mut u32| *row = y.min(*row))
-            .or_insert(y);
-    }
-    undersides
+/// The lowest row a roof draws on over each `(x, z)` column, for walls that end at row `end`, or
+/// `None` unless that row is the one a roof seats on.
+fn undersides<'a>(end: u32, ctx: &StructCtx<'a>) -> Option<&'a HashMap<(u32, u32), u32>> {
+    (end == ctx.seat).then(|| ctx.hulls.undersides(ctx.index))
 }
 
 /// The `W_DEPRECATED` on walls that write no `to_roof=` and end at row `end`, below a roof that
@@ -198,7 +178,7 @@ fn stopped_short(
     ring: &[((u32, u32), bool)],
     ctx: &StructCtx<'_>,
 ) -> Option<Diagnostic> {
-    let undersides = roof_undersides(end, ctx);
+    let undersides = undersides(end, ctx)?;
     let short: u32 = ring
         .iter()
         .filter_map(|(column, _)| undersides.get(column))
@@ -226,9 +206,11 @@ fn routed_past(member: &Member, end: u32, ctx: &StructCtx<'_>) -> Option<Diagnos
     let seat = ctx.seat;
     let (primary, note) = if ctx.written.roofs == 0 {
         (
-            "`to_roof=true` carries the walls up to a roof, and this struct writes no `roof`; the \
-             value was ignored"
-                .to_owned(),
+            format!(
+                "`to_roof=true` carries the walls up to a roof, and this {} writes no `roof`; the \
+                 value was ignored",
+                ctx.footed(),
+            ),
             "the walls end at the last of their `height=` rows — write a `roof`, or remove the \
              argument"
                 .to_owned(),

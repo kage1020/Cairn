@@ -176,10 +176,10 @@ in the way, such as a `roof`, a `column`, a step of another `staircase` or `ladd
 standing on the floor climbed to, is `E_INVALID_MEMBER`, and so is a step in a cell a `door` opens
 onto. A staircase too long for the wall from its `offset=` is `E_INVALID_MEMBER`, naming the offsets
 it fits from, or the length of wall it needs where it fits from none. So is a line with no
-`offset=`, one whose `at=` is any other anchor, one with no `level` above it, one whose `to_level=`
-names no `level` of the body or one no higher than its own storey, and any other identifier for
-`facing=`. A `facing=` that is no identifier is `W_IGNORED_ARGUMENT` and read as if the key were not
-written.
+`offset=`, one whose `at=` is any other anchor, one with no `level` above it whose walls stand round
+the cell it starts from, one whose `to_level=` names no such `level` of the body or one no higher
+than its own storey, and any other identifier for `facing=`. A `facing=` that is no identifier is
+`W_IGNORED_ARGUMENT` and read as if the key were not written.
 
 The staircase's `mat_slot=` names its stair, and a staircase without one is built from the registry
 pack's `@staircase.default`. The block MUST be a stair, one whose id ends in `_stairs`; any other is

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use indexmap::IndexMap;
 
-use crate::block_array::geometry::{Bbox, Declared};
+use crate::block_array::geometry::{Bbox, Declared, Tract};
 use crate::block_array::material::is_stand_in;
 use crate::block_array::{
     BlockEntity, BlockEntityData, BlockState, Dims, Entity, EntityData, PALETTE_CAPACITY, Palette,
@@ -394,11 +394,9 @@ impl Canvas {
         self.owner_of(self.dims.index(pos.0, pos.1, pos.2)?)
     }
 
-    /// Leave as the world has it each cell of the base row in the ring `overhang` cells wide round
-    /// the footprint that no member builds in (`spec/compilation` "Level grouping and volume
-    /// derivation").
-    pub(super) fn leave_ground(&mut self, overhang: u32, palette: &mut ScopePalette) {
-        let in_ring = |at: u32, side: u32| at < overhang || at >= side - overhang;
+    /// Leave as the world has it each cell of the base row that none of `tracts` takes up and no
+    /// member builds in (`spec/compilation` "Level grouping and volume derivation").
+    pub(super) fn leave_ground(&mut self, tracts: &[Tract], palette: &mut ScopePalette) {
         let entities: Vec<Bbox> = self
             .entities
             .iter()
@@ -406,7 +404,7 @@ impl Canvas {
             .collect();
         let left: Vec<usize> = (0..self.dims.z)
             .flat_map(|z| (0..self.dims.x).map(move |x| (x, 0, z)))
-            .filter(|&(x, _, z)| in_ring(x, self.dims.x) || in_ring(z, self.dims.z))
+            .filter(|&cell| !tracts.iter().any(|tract| tract.holds(cell)))
             .filter(|&cell| {
                 self.owner_at(cell).is_none() && !entities.iter().any(|held| held.contains(cell))
             })

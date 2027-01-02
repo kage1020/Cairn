@@ -138,7 +138,8 @@ fn lower_struct(
         logic,
         asserts,
     } = lower_body(body);
-    assign_addresses(&mut members, size.as_ref(), None);
+    let footprint = size.as_ref().map(|size| (size.w.get(), size.h.get()));
+    assign_addresses(&mut members, footprint, None);
     StructIr {
         name: name.to_owned(),
         size,
@@ -162,7 +163,8 @@ fn lower_def(
         logic,
         asserts,
     } = lower_body(body);
-    assign_addresses(&mut members, size.as_ref(), None);
+    let footprint = size.as_ref().map(|size| (size.w.get(), size.h.get()));
+    assign_addresses(&mut members, footprint, None);
     DefIr {
         name: name.to_owned(),
         size,

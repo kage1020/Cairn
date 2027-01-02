@@ -11,13 +11,14 @@ use super::site_floor::{FloorExtent, FloorOwner, Holding, collect_floor_cells};
 use super::*;
 use crate::Edition;
 use crate::ast::ValueKind;
+use crate::block_array::geometry::{Plot, Tract};
 use crate::block_array::material::{
     AbsentEntity, EditionTables, IdStanding, NoTarget, PaintingLookup, resolve_block_state,
     stand_in,
 };
 use crate::block_array::roof::is_stair;
 use crate::block_array::walkway::{ROUTE_AREA_CAP, SearchRect, l_path_area};
-use crate::block_array::wall_column::WallColumn;
+use crate::block_array::wall_column::SectionWalls;
 use crate::block_array::{
     BlockEntityData, BlockState, Dims, Footprint, Palette, PaletteFull, PaletteIndex,
 };
@@ -112,9 +113,12 @@ fn one_placed_row(
             },
             row: 0..0,
             anchor: PlaceAnchor::WorldOrigin,
-            walls: WallColumn::default(),
+            walls: SectionWalls::default(),
             cut: HashSet::new(),
-            footprint: Footprint { x: width, z: 1 },
+            tracts: vec![Tract {
+                footprint: Plot::of_size((width, 1)),
+                rows: 0..1,
+            }],
             judged: false,
         },
     );
@@ -154,7 +158,16 @@ fn a_body_takes_up_its_box_on_its_rows_alone_and_leaves_its_eaves_open_to_its_ow
     ba.voxels[0] = stone;
     let body = &mut placed["site::s::b"];
     body.placement.dims = dims;
-    body.footprint = Footprint { x: 1, z: 1 };
+    let column = |at, rows| Tract {
+        footprint: Plot {
+            low: (at, at),
+            w: 1,
+            h: 1,
+        },
+        rows,
+    };
+    // The second starts on the row above the plane.
+    body.tracts = vec![column(1, 0..1), column(2, 1..2)];
     let site = SiteName::new("s").expect("a site name");
     let plan = collect_floor_cells(&structures, &placed, &site, 3);
     let cells = || (0..3).flat_map(|z| (0..3).map(move |x| (x, 3, z)));
@@ -4353,10 +4366,11 @@ fn a_level_with_no_members_and_no_y_is_refused() {
             "\nstruct s size=5x5\n  walls mat_slot=w height=3\n  level id=floor2\n"
         ),
         "level id=floor2",
-        "level has no `y=`, so nothing says which row its members stand on",
+        "level has no `y=` or `at=`, so nothing says which row its members stand on",
         &[
-            "write `level y=N`, where `N` is a non-negative integer: the members under it are \
-             measured from row `N`, as the members of the body are from row 0",
+            "write `level y=N`, where `N` is a non-negative integer, to stand its members `N` rows \
+             over the body's base row, or `level at=x,y,z size=WxH` to stand them on a footprint \
+             of their own",
         ],
     );
 }
@@ -4371,8 +4385,9 @@ fn a_level_with_a_non_integer_y_is_refused_with_the_value_written() {
         "level id=floor2 y=top",
         "level `y=` must be a non-negative integer that fits in u32, not identifier `top`",
         &[
-            "write `level y=N`, where `N` is a non-negative integer: the members under it are \
-             measured from row `N`, as the members of the body are from row 0",
+            "write `level y=N`, where `N` is a non-negative integer, to stand its members `N` rows \
+             over the body's base row, or `level at=x,y,z size=WxH` to stand them on a footprint \
+             of their own",
         ],
     );
 }
@@ -5227,8 +5242,9 @@ fn nonneg_int_rejects_values_that_do_not_fit_in_u32() {
         "level id=huge y=5000000000",
         "level `y=` must be a non-negative integer that fits in u32, not integer `5000000000`",
         &[
-            "write `level y=N`, where `N` is a non-negative integer: the members under it are \
-             measured from row `N`, as the members of the body are from row 0",
+            "write `level y=N`, where `N` is a non-negative integer, to stand its members `N` rows \
+             over the body's base row, or `level at=x,y,z size=WxH` to stand them on a footprint \
+             of their own",
         ],
     );
 }

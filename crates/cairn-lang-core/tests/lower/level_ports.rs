@@ -303,8 +303,8 @@ fn a_door_under_a_raised_level_is_judged_against_the_rows_above_that_level() {
 #[test]
 fn a_port_under_a_level_whose_y_does_not_read_points_at_that_level() {
     let (source, out) = front_to_front("  level y=up\n    door id=e side=front at=center");
-    let unread = "is under a `level` whose `y=` does not read, so none of its members is built \
-                  — the `E_UNSUPPORTED_NESTING` on that `level`'s members says why";
+    let unread = "is under a `level` whose line does not say where it stands, so none of its \
+                  members is built — the finding on that `level`, or on its members, says why";
     assert_eq!(
         findings(&source, &out),
         [(

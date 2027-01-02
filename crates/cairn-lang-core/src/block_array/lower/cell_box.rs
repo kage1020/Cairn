@@ -9,6 +9,7 @@ use crate::intent::Member;
 use crate::block_array::Bbox;
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 pub(super) use crate::block_array::geometry::Cell;
+use crate::block_array::geometry::Plot;
 
 use super::members::{RowFit, StructCtx};
 use super::repeat::Repeat;
@@ -89,8 +90,7 @@ impl Shape {
     }
 }
 
-/// A cell measured from the low corner of the body's `size=` footprint, so a cell of the overhang
-/// before it is negative.
+/// A cell measured from the low corner of its section's footprint, so a cell before it is negative.
 pub(super) type Local = (i64, u64, i64);
 
 /// The cell a line names in the struct as written, with the deferral it takes while the struct as
@@ -108,12 +108,13 @@ impl Named {
             return Err(deferral);
         }
         let (x, y, z) = self.local;
-        let across = |v: i64| {
-            u32::try_from(v + i64::from(ctx.overhang))
+        let (low_x, low_z) = ctx.footprint.low;
+        let across = |v: i64, low: u32| {
+            u32::try_from(v + i64::from(low))
                 .expect("a cell that takes no deferral lies inside the block array")
         };
         let y = u32::try_from(y).expect("a row that takes no deferral lies inside the block array");
-        Ok((across(x), y, across(z)))
+        Ok((across(x, low_x), y, across(z, low_z)))
     }
 }
 
@@ -197,9 +198,9 @@ pub(super) fn repeated_cells(
     let cell = |(x, y, z): Corner| {
         let grid = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
         (
-            grid(x).saturating_add(ctx.overhang),
+            grid(x).saturating_add(ctx.footprint.low.0),
             grid(y).saturating_add(y_offset),
-            grid(z).saturating_add(ctx.overhang),
+            grid(z).saturating_add(ctx.footprint.low.1),
         )
     };
     let mut cells = corners.iter().map(|&(_, at)| cell(at));
@@ -236,7 +237,7 @@ pub(super) fn named_top(
     member: &Member,
     shape: Shape,
     repeat: Repeat,
-    (width, depth): (u32, u32),
+    footprint: Plot,
 ) -> Option<u64> {
     let mut top = 0;
     for key in shape.keys() {
@@ -244,7 +245,7 @@ pub(super) fn named_top(
             return None;
         };
         let far = last_copy((x, y, z), repeat);
-        if far.0 >= u64::from(width) || far.2 >= u64::from(depth) {
+        if far.0 >= u64::from(footprint.w) || far.2 >= u64::from(footprint.h) {
             return None;
         }
         top = top.max(y);
@@ -267,7 +268,7 @@ fn corners_in(
     // A step is never negative, so the last copy is the farthest on every axis.
     for &(key, at) in &corners {
         let far = last_copy(at, repeat);
-        if far.0 >= u64::from(ctx.interior_w) || far.2 >= u64::from(ctx.interior_h) {
+        if far.0 >= u64::from(ctx.footprint.w) || far.2 >= u64::from(ctx.footprint.h) {
             return Err(Box::new(outside_the_footprint(
                 member, shape, key, at, repeat, ctx,
             )));
@@ -363,7 +364,9 @@ fn outside_the_footprint(
     repeat: Repeat,
     ctx: &StructCtx<'_>,
 ) -> Diagnostic {
-    let (width, depth) = (ctx.interior_w, ctx.interior_h);
+    let Plot {
+        w: width, h: depth, ..
+    } = ctx.footprint;
     let mut notes = vec![format!(
         "{} `x` runs from 0 to {} and its `z` from 0 to {}",
         shape.bounded(),
@@ -376,9 +379,10 @@ fn outside_the_footprint(
     diag_invalid_member(
         member,
         format!(
-            "{} {} lies outside the struct's `size={width}x{depth}` footprint",
+            "{} {} lies outside the {}'s `size={width}x{depth}` footprint",
             member.role.keyword(),
             corner_named(key, at, repeat, ""),
+            ctx.footed(),
         ),
         notes,
     )
@@ -408,10 +412,10 @@ impl Top {
 
     /// The corner as a message names it, with the struct row it reaches when its `level` moves that
     /// row off the corner's.
-    fn named(self) -> String {
+    fn named(self, ctx: &StructCtx<'_>) -> String {
         let under = match self.level {
             0 => String::new(),
-            level => format!(" under `level y={level}` (row {})", self.row),
+            level => format!(" under {} (row {})", ctx.level_named(level), self.row),
         };
         corner_named(self.key, self.corner, self.repeat, &under)
     }
@@ -422,7 +426,7 @@ fn past_the_struct(member: &Member, top: Top, ctx: &StructCtx<'_>) -> String {
     format!(
         "{} {} does not fit in the struct (dims.y={})",
         member.role.keyword(),
-        top.named(),
+        top.named(ctx),
         ctx.dims.y,
     )
 }
@@ -437,11 +441,15 @@ fn above_the_struct(member: &Member, top: Top, ctx: &StructCtx<'_>) -> Diagnosti
         format!("{}, the struct's top row", runs_to(struct_top))
     } else if let Some(highest) = struct_top.checked_sub(level) {
         format!(
-            "{} under `level y={level}`, the struct's top row being {struct_top}",
+            "{} under {}, the struct's top row being {struct_top}",
             runs_to(highest),
+            ctx.level_named(level),
         )
     } else {
-        format!("the struct's top row is {struct_top}, below this {keyword}'s `level y={level}`")
+        format!(
+            "the struct's top row is {struct_top}, below this {keyword}'s {}",
+            ctx.level_named(level),
+        )
     }];
     notes.extend(ctx.unread_roof_note());
     let built = ctx.dims.y;

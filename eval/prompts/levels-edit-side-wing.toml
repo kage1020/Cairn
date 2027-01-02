@@ -1,0 +1,3 @@
+topic = 'levels'
+base = 'levels-two-storey-house'
+prompt = 'Add a one-storey wing to the right side of the house, 6 blocks wide, open to its ground floor, with a flat roof of its own.'
