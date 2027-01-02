@@ -129,7 +129,7 @@ items:
         slot: hedge
         value:
           kind: Token
-          value: "oak_leaves[persistent=true]"
+          value: oak_leaves
       - kind: Slot
         slot: trunk
         value:

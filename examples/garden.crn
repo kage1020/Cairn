@@ -23,7 +23,7 @@ theme cloistered:
   slot wall   -> @stone_bricks
   slot rim    -> @stone_brick_slab
   slot seat   -> @stone_brick_slab[type=top]
-  slot hedge  -> @oak_leaves[persistent=true]
+  slot hedge  -> @oak_leaves
   slot trunk  -> @oak_log
   slot bloom  -> @poppy
   walls[class=bound] -> trim=@mossy_stone_bricks

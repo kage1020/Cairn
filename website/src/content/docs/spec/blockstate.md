@@ -15,8 +15,8 @@ what its line writes, or `top` and `straight`. Connections and pairs are set onc
 painted ([Connections](#connections)), and `waterlogged`, `true` where a water `fill` overlaps a
 block and `false` on a block the target would otherwise place waterlogged ([§6.3](#63-waterlogged)).
 A property whose default differs between targets is written too
-([§6.4](#64-defaults-that-move-between-targets)). Both substitutions below, a torch's and a sign's,
-are derived.
+([§6.4](#64-defaults-that-move-between-targets)), and so is the `persistent` of leaves
+([§6.5](#65-leaves-that-stay)). Both substitutions below, a torch's and a sign's, are derived.
 
 A `door` sets a door block two rows tall into the opening it cuts ([Syntax
 §5.4](/spec/syntax/#54-selectors)): `half=lower` on the row it opens at and `half=upper` on the row
@@ -517,7 +517,8 @@ value. The three above are written `rotation=0`, the way a `sign` member's stand
 The answer is the same whichever target is pinned, and with none. It holds for a `connect` walkway's
 block too. A value the state writes is kept, and a raw member's block keeps its state as written, so
 one that leaves the property out follows the target's default. `waterlogged` is
-[§6.3](#63-waterlogged)'s to write.
+[§6.3](#63-waterlogged)'s to write, and the `persistent` of leaves
+[§6.5](#65-leaves-that-stay)'s.
 
 A default is Java's from the registry pack's `defaults`, and Bedrock's from the state map
 ([Versioning and Editions](/spec/versioning-editions/#103-backend--data-tables)): that of the block
@@ -526,3 +527,22 @@ banners of every colour under `standing_banner`. A target that declares the bloc
 default, because its block takes no property or several families are written under its ID, takes no
 value either, so nothing is written. A block that only one target declares has no default that
 differs and keeps the game's: `poplar_sign`, which only the newest targets declare, faces north.
+
+## 6.5 Leaves that stay
+
+The game removes leaves with `persistent=false` that have no log near them, within 6 blocks on Java
+and 4 on Bedrock, and a palette entry that leaves `persistent` out is placed so. Leaves a player
+places by hand are `persistent=true`. So that a hedge stays as built, lowering writes
+`persistent=true` on each block of leaves, a `connect` walkway's included, whose state does not
+write `persistent`. Write `persistent=false` in the slot's token for the leaves of a tree that
+should fall with its log:
+
+```
+slot hedge  -> @oak_leaves
+slot canopy -> @oak_leaves[persistent=false]
+```
+
+Leaves are a block whose default state, read as [§6.4](#64-defaults-that-move-between-targets)'s
+are, holds `distance` and `persistent=false`. Unpinned, it is one every version that answers for the
+block gives such a default. A raw member's block keeps its state as written, so leaves it lays
+without `persistent` decay.

@@ -315,8 +315,9 @@ out. It is extracted from the same `--reports` as the block table, which marks o
 block as its default. `cairn diff-blocks` reads a property a lift leaves out at it ([Ecosystem
 Interop §12.2.1](/spec/ecosystem-interop/#1221-diffing-a-lift)), and lowering writes
 `waterlogged=false` on a dry block it gives `waterlogged=true` ([Blockstate Model
-§6.3](/spec/blockstate/#63-waterlogged)). Blocks that share a default state at the same versions
-share a row, and a block that takes no property has none:
+§6.3](/spec/blockstate/#63-waterlogged)) and `persistent=true` on leaves it lets decay ([Blockstate
+Model §6.5](/spec/blockstate/#65-leaves-that-stay)). Blocks that share a default state at the same
+versions share a row, and a block that takes no property has none:
 
 ```json
 { "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_stairs", "..."],
