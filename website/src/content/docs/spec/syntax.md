@@ -528,21 +528,21 @@ window is cut as `rect`.
 | Anchor | Column |
 |---|---|
 | `at=center` | `u = floor(wall_length / 2)`. Odd walls have a unique centre; even walls pick the column right of the midpoint. |
-| `at=left` | The wall-local axis origin, `u = 0`. |
-| `at=right` | The far corner, `u = wall_length - 1`. |
+| `at=left` | The first column between the wall's corners, `u = 1`. |
+| `at=right` | The last column between them, `u = wall_length - 2`. |
 
 `offset=N` counts as a window's `offset=` does: from 0 at the wall's left end as seen from outside.
 A number names a column between the wall's corners, `1 … wall_length - 2`. A corner column is where
-the wall meets the one beside it, and `at=left` and `at=right` are how a door stands there, so an
-`offset=` of 0 or `wall_length - 1` is refused, and so is one of `wall_length` or more. A wall
-shorter than 3 has no column between its corners. `at=` takes an anchor and nothing else, so `at=3`
-is refused. Its finding names `offset=3` when column 3 lies between the corners, `at=left` or
-`at=right` when it is a corner, and the columns `offset=` takes otherwise.
+the wall meets the one beside it, so a door there opens onto that wall: an `offset=` of 0 or
+`wall_length - 1` is refused, and so is one of `wall_length` or more. A wall shorter than 3 has no
+column between its corners, and refuses `at=left`, `at=right` and every `offset=`. `at=` takes an
+anchor and nothing else, so `at=3` is refused. Its finding names `offset=3` when column 3 lies
+between the corners, and the columns `offset=` takes otherwise.
 
 A door names its column once. A door with neither key, with both, with an `at=` that names no
-anchor, or with an `offset=` that is not a column between the corners is `E_INVALID_MEMBER` and
-cuts nothing. The same column resolves both the door and any `connect` walkway anchored to it
-([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
+anchor, or with an `at=left`, `at=right` or `offset=` that names no column between the corners is
+`E_INVALID_MEMBER` and cuts nothing. The same column resolves both the door and any `connect`
+walkway anchored to it ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
 
 **Which rows a door opens.** A door under `level y=N` opens at row `N + 1`, the row above that
 level's base plane, and stands two rows tall: its door block takes that row and the one above it
@@ -594,9 +594,9 @@ first: `window@front[0]`, or `level[1].window@front[0]` for a window under a `le
 
   A value these steps cannot read as a whole number sorts after every number: an `offset=`, `y=`,
   `from=` or `to=` of another kind, an `at=` that is no door anchor, wall or cell, such as the
-  number [§5.4](#54-selectors) reserves, and `center` or `right` where the wall has no length to
-  measure, on a line that names no `front`, `back`, `left` or `right` or in a `def` with no
-  `size=`.
+  number [§5.4](#54-selectors) reserves, `left` or `right` on a wall shorter than 3, which has no
+  column for it, and `center` or `right` where the wall has no length to measure, on a line that
+  names no `front`, `back`, `left` or `right` or in a `def` with no `size=`.
 
   Members that stand in the same place are ordered by what their lines write other than `id=`,
   `class=` and a `[selector]`. Their `key=value` pairs come first, sorted by key and compared pair

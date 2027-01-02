@@ -13,7 +13,7 @@ const WALKWAY_EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "at-side-walkway.crn",
-        "walkway::duo::west.east_corner__east.west_corner",
+        "walkway::duo::west.east_end__east.west_end",
     ),
     (
         "window-walkway.crn",

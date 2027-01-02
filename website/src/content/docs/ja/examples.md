@@ -43,7 +43,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | ファイル | 内容 |
 |---|---|
 | [`l-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/l-walkway.crn) | 縦横どちらの位置も異なる 2 つのポートを、まっすぐな 2 本をつないだ L 字の道で結ぶ。 |
-| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right`。2 つの塀それぞれの端に置いたドアと、その 2 つのポートを結ぶ道。 |
+| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right`。2 つの塀それぞれの、向かい合う側の端に置いたドアと、その 2 つのポートを結ぶ道。 |
 | [`window-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/window-walkway.crn) | 窓のポートへの道。ポートは窓の幅の中央、地面の高さに立つ。 |
 
 ## ブロックステート

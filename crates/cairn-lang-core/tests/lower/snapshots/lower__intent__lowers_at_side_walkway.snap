@@ -46,7 +46,7 @@ defs:
             kind: Int
             value: 3
         intent_state: {}
-      - id: east_corner
+      - id: east_end
         address: "door@front[0]"
         role:
           kind: Door
@@ -95,7 +95,7 @@ defs:
             kind: Int
             value: 3
         intent_state: {}
-      - id: west_corner
+      - id: west_end
         address: "door@front[0]"
         role:
           kind: Door
@@ -160,13 +160,13 @@ sites:
           - kind: DotRef
             value:
               - west
-              - east_corner
+              - east_end
           - kind: Ident
             value: to
           - kind: DotRef
             value:
               - east
-              - west_corner
+              - west_end
         arguments:
           path:
             kind: Token

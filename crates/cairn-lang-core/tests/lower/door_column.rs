@@ -116,12 +116,12 @@ fn an_offset_takes_a_column_between_the_corners_and_no_other() {
         (
             0_u64,
             "door has `offset=0`, the front wall's corner with the left wall",
-            format!("{between}; `at=left` stands the door in this corner"),
+            between.to_owned(),
         ),
         (
             4,
             "door has `offset=4`, the front wall's corner with the right wall",
-            format!("{between}; `at=right` stands the door in this corner"),
+            between.to_owned(),
         ),
         (
             5,
@@ -160,54 +160,46 @@ fn a_refused_offset_cuts_nothing() {
 fn a_corner_offset_names_the_wall_it_meets_at_either_end_of_each_wall() {
     // 9x7: the front and back are 9 long, the left and right 7.
     let seven = "`offset=` takes a column between the wall's corners, from 1 to 5";
-    for (member, primary, between, anchor) in [
+    for (member, primary, between) in [
         (
             "door side=front offset=0",
             "the front wall's corner with the left wall",
             NINE,
-            "left",
         ),
         (
             "door side=front offset=8",
             "the front wall's corner with the right wall",
             NINE,
-            "right",
         ),
         (
             "door side=back offset=0",
             "the back wall's corner with the right wall",
             NINE,
-            "left",
         ),
         (
             "door side=back offset=8",
             "the back wall's corner with the left wall",
             NINE,
-            "right",
         ),
         (
             "door side=left offset=0",
             "the left wall's corner with the back wall",
             seven,
-            "left",
         ),
         (
             "door side=left offset=6",
             "the left wall's corner with the front wall",
             seven,
-            "right",
         ),
         (
             "door side=right offset=0",
             "the right wall's corner with the front wall",
             seven,
-            "left",
         ),
         (
             "door side=right offset=6",
             "the right wall's corner with the back wall",
             seven,
-            "right",
         ),
     ] {
         let offset = member.rsplit('=').next().expect("an offset");
@@ -215,9 +207,7 @@ fn a_corner_offset_names_the_wall_it_meets_at_either_end_of_each_wall() {
             refusal("9x7", member),
             (
                 format!("door has `offset={offset}`, {primary}"),
-                vec![format!(
-                    "{between}; `at={anchor}` stands the door in this corner"
-                )],
+                vec![between.to_owned()],
             ),
             "{member}",
         );
@@ -231,29 +221,25 @@ fn a_short_wall_names_the_columns_between_its_corners() {
             "3x5",
             "door side=front offset=0",
             "door has `offset=0`, the front wall's corner with the left wall",
-            "`offset=` takes the one column between the wall's corners, 1; `at=left` stands the \
-             door in this corner",
+            "`offset=` takes the one column between the wall's corners, 1",
         ),
         (
             "2x5",
             "door side=front offset=1",
             "door has `offset=1`, the front wall's corner with the right wall",
-            "the wall is 2 long, so no column lies between its corners; `at=right` stands the \
-             door in this corner",
+            "the wall is 2 long, so no column lies between its corners",
         ),
         (
             "5x2",
             "door side=left offset=0",
             "door has `offset=0`, the left wall's corner with the back wall",
-            "the wall is 2 long, so no column lies between its corners; `at=left` stands the \
-             door in this corner",
+            "the wall is 2 long, so no column lies between its corners",
         ),
         (
             "1x5",
             "door side=front offset=0",
             "door has `offset=0`, the front wall's corner with the left wall",
-            "the wall is 1 long, so no column lies between its corners; `at=left` stands the \
-             door in this corner",
+            "the wall is 1 long, so no column lies between its corners",
         ),
     ] {
         assert_eq!(
@@ -334,22 +320,9 @@ fn a_numbered_at_is_told_the_key_that_names_its_column() {
                  from outside; {ANCHORS}"
             ),
         ),
-        (
-            "9x7",
-            0,
-            format!("{ANCHORS}; `at=left` stands the door in column 0"),
-        ),
-        (
-            "9x7",
-            8,
-            format!("{ANCHORS}; `at=right` stands the door in column 8"),
-        ),
+        ("9x7", 0, format!("{ANCHORS}; {NINE}")),
+        ("9x7", 8, format!("{ANCHORS}; {NINE}")),
         ("9x7", 12, format!("{ANCHORS}; {NINE}")),
-        (
-            "2x7",
-            1,
-            format!("{ANCHORS}; `at=right` stands the door in column 1"),
-        ),
         (
             "3x7",
             1,
@@ -365,6 +338,91 @@ fn a_numbered_at_is_told_the_key_that_names_its_column() {
             (
                 format!("door has `at={number}`, which is not one of center, left, right"),
                 vec![note],
+            ),
+            "{size} {member}",
+        );
+    }
+}
+
+#[test]
+fn a_wall_with_no_column_between_its_corners_offers_the_centre_alone() {
+    for (size, line, primary) in [
+        (
+            "2x7",
+            "at=1",
+            "has `at=1`, which is not one of center, left, right",
+        ),
+        (
+            "2x7",
+            "at=middle",
+            "has `at=middle`, which is not one of center, left, right",
+        ),
+        ("1x7", "", "has no `at=` or `offset=`"),
+        (
+            "2x7",
+            "at=left offset=1",
+            "names its column twice, with `at=` and with `offset=`",
+        ),
+    ] {
+        let member = format!("door side=front {line}");
+        let (width, _) = size.split_once('x').expect("WxH");
+        assert_eq!(
+            refusal(size, member.trim_end()),
+            (
+                format!("door {primary}"),
+                vec![format!(
+                    "write `at=center` alone: the wall is {width} long, so no column lies between \
+                     its corners for `at=left`, `at=right` or `offset=` to name"
+                )],
+            ),
+            "{size} {member}",
+        );
+    }
+    let centred = lowered(&hut("2x7", "door side=front at=center"));
+    assert_eq!(centred.diagnostics, []);
+}
+
+#[test]
+fn an_end_anchor_builds_the_door_the_end_offset_builds() {
+    for (size, side, at, offset) in [
+        ("9x7", "front", "left", 1),
+        ("9x7", "front", "right", 7),
+        ("9x7", "right", "right", 5),
+        ("3x7", "front", "left", 1),
+        ("3x7", "front", "right", 1),
+    ] {
+        let by_anchor = lowered(&hut(size, &format!("door side={side} at={at}")));
+        let by_offset = lowered(&hut(size, &format!("door side={side} offset={offset}")));
+        assert_eq!(by_anchor.diagnostics, [], "{size} {side} {at}");
+        let (anchor, offset) = (only_structure(&by_anchor), only_structure(&by_offset));
+        assert_eq!(
+            (&anchor.palette, &anchor.voxels),
+            (&offset.palette, &offset.voxels),
+            "{size} {side} {at}",
+        );
+    }
+}
+
+#[test]
+fn an_end_anchor_is_refused_on_a_wall_with_no_column_between_its_corners() {
+    for (size, member, which, length) in [
+        ("2x7", "door side=front at=left", "first", 2),
+        ("2x7", "door side=front at=right", "last", 2),
+        ("1x7", "door side=front at=left", "first", 1),
+    ] {
+        let anchor = member.rsplit(' ').next().expect("an anchor");
+        assert_eq!(
+            refusal(size, member),
+            (
+                format!(
+                    "door has `{anchor}`, the {which} column between the front wall's corners, \
+                     and the wall has none (length {length})"
+                ),
+                vec![
+                    "stand the door in a wall at least 3 long, which has a column between its \
+                     corners"
+                        .to_owned()
+                ],
             ),
             "{size} {member}",
         );

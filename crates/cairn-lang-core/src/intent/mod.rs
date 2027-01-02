@@ -3,6 +3,7 @@
 
 mod addressing;
 mod branch;
+mod door_anchor;
 mod edit;
 mod guard;
 mod keyword_table;
@@ -22,6 +23,7 @@ use serde::Serialize;
 use crate::ast::{Arg, DottedRef, Expr, Header, TruthRow, ValueKind};
 use crate::error::Span;
 
+pub(crate) use self::door_anchor::DoorAnchor;
 pub use self::edit::EditIr;
 pub(crate) use self::edit::{edit_may_set, names_an_unknown_keyword};
 pub(crate) use self::guard::{RefusedLine, guarded_lines, refused_lines, refused_under_guard};

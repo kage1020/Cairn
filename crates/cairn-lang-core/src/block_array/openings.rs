@@ -1,7 +1,7 @@
 //! Wall-local coordinates for doors and windows, and the arguments that place them on a wall.
 
 use crate::ast::ValueKind;
-use crate::intent::Member;
+use crate::intent::{DoorAnchor, Member};
 
 use super::Dims;
 use super::args::size_value;
@@ -170,6 +170,13 @@ pub(super) enum DoorColumnFault {
     /// An `offset=` that is not a non-negative `u32`, worded as [`crate::ast::Value::describe`]
     /// does.
     OffsetMalformed(String),
+    /// An `at=` naming, as `anchor`, a column between the corners of the `side` wall, whose
+    /// `length` leaves none.
+    NoColumnBetween {
+        anchor: DoorAnchor,
+        side: WallSide,
+        length: u32,
+    },
     /// An `offset=` naming a corner column of the `side` wall.
     Corner { offset: u32, side: WallSide },
     /// An `offset=` of `length` or more, past the far end of the `side` wall.
@@ -198,6 +205,22 @@ impl DoorColumnFault {
             Self::OffsetMalformed(described) => format!(
                 "has an `offset=` that is {described}, not a non-negative integer that fits in u32"
             ),
+            Self::NoColumnBetween {
+                anchor,
+                side,
+                length,
+            } => {
+                let (anchor, which) = match anchor {
+                    DoorAnchor::Center => ("center", "middle"),
+                    DoorAnchor::Left => ("left", "first"),
+                    DoorAnchor::Right => ("right", "last"),
+                };
+                format!(
+                    "has `at={anchor}`, the {which} column between the {} wall's corners, and the \
+                     wall has none (length {length})",
+                    side_name(*side),
+                )
+            }
             Self::Corner { offset, side } => format!(
                 "has `offset={offset}`, the {} wall's corner with the {} wall",
                 side_name(*side),
@@ -222,6 +245,10 @@ impl DoorColumnFault {
     /// The note on that refusal, saying what names a column the door can stand in.
     pub(super) fn fix(&self, length: u32) -> String {
         match self {
+            Self::At(_) | Self::Both if length < 3 => format!(
+                "write `at=center` alone: the wall is {length} long, so no column lies between \
+                 its corners for `at=left`, `at=right` or `offset=` to name"
+            ),
             Self::At(Written::Int(n)) => numbered_at(*n, length),
             Self::At(_) => format!(
                 "name the door's column with `at=center`, `at=left` or `at=right`, or with \
@@ -233,12 +260,12 @@ impl DoorColumnFault {
                  `offset=N` counts from 0 at the wall's left end seen from outside; {}",
                 between_the_corners(length),
             ),
-            Self::OffsetMalformed(_) | Self::PastTheWall { .. } => between_the_corners(length),
-            Self::Corner { offset, .. } => format!(
-                "{}; `at={}` stands the door in this corner",
-                between_the_corners(length),
-                if *offset == 0 { "left" } else { "right" },
-            ),
+            Self::NoColumnBetween { .. } => "stand the door in a wall at least 3 long, which has \
+                                             a column between its corners"
+                .to_owned(),
+            Self::OffsetMalformed(_) | Self::PastTheWall { .. } | Self::Corner { .. } => {
+                between_the_corners(length)
+            }
         }
     }
 }
@@ -248,8 +275,6 @@ fn numbered_at(n: i64, length: u32) -> String {
     const ANCHORS: &str = "`at=` takes `center`, `left` or `right`";
     let last = i64::from(length) - 1;
     match n {
-        0 => format!("{ANCHORS}; `at=left` stands the door in column 0"),
-        n if n == last => format!("{ANCHORS}; `at=right` stands the door in column {n}"),
         n if (1..last).contains(&n) => format!(
             "a column by number is `offset={n}`, counted from 0 at the wall's left end seen from \
              outside; {ANCHORS}"
@@ -585,12 +610,17 @@ pub(super) fn door_column(
     length: u32,
 ) -> Result<u32, DoorColumnFault> {
     let Some(written) = member.written("offset") else {
-        return match member.ident_value("at") {
-            Some("center") => Ok(length / 2),
-            Some("left") => Ok(0),
-            Some("right") => Ok(length.saturating_sub(1)),
-            _ => Err(DoorColumnFault::At(Written::of_ident(member, "at"))),
-        };
+        let anchor = member
+            .ident_value("at")
+            .and_then(DoorAnchor::from_word)
+            .ok_or_else(|| DoorColumnFault::At(Written::of_ident(member, "at")))?;
+        return anchor
+            .column(length)
+            .ok_or(DoorColumnFault::NoColumnBetween {
+                anchor,
+                side,
+                length,
+            });
     };
     if member.written("at").is_some() {
         return Err(DoorColumnFault::Both);

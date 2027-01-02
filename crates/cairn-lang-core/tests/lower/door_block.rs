@@ -42,47 +42,47 @@ fn a_door_is_hinged_on_the_side_with_more_wall_whichever_line_comes_first() {
 #[test]
 fn two_doors_side_by_side_are_hinged_on_their_outer_jambs() {
     let src = format!(
-        "{THEME}struct s size=2x5\n  walls mat_slot=wall height=3\n  \
+        "{THEME}struct s size=4x5\n  walls mat_slot=wall height=3\n  \
          door side=front at=left\n  door side=front at=right\n"
     );
     let out = lowered(&src);
     assert_eq!(out.diagnostics, []);
     let ba = only_structure(&out);
-    assert_eq!(door_at(ba, 0, 1, 4), oak_door("north", "left"));
-    assert_eq!(door_at(ba, 1, 1, 4), oak_door("north", "right"));
+    assert_eq!(door_at(ba, 1, 1, 4), oak_door("north", "left"));
+    assert_eq!(door_at(ba, 2, 1, 4), oak_door("north", "right"));
 }
 
 #[test]
 fn three_doors_in_a_row_hinge_the_end_one_away_from_its_neighbour() {
     let src = format!(
-        "{THEME}struct s size=3x5\n  walls mat_slot=wall height=3\n  \
+        "{THEME}struct s size=5x5\n  walls mat_slot=wall height=3\n  \
          door side=front at=left\n  door side=front at=center\n  door side=front at=right\n"
     );
     let out = lowered(&src);
     assert_eq!(out.diagnostics, []);
     let ba = only_structure(&out);
     // The middle door has a door on both sides, so neither neighbour moves its hinge.
-    for (x, hinge) in [(0, "left"), (1, "left"), (2, "right")] {
+    for (x, hinge) in [(1, "left"), (2, "left"), (3, "right")] {
         assert_eq!(door_at(ba, x, 1, 4), oak_door("north", hinge), "x={x}");
     }
 }
 
 #[test]
-fn a_door_at_a_wall_end_is_hinged_on_the_jamb_with_wall_on_every_side() {
+fn an_end_anchor_stands_the_door_between_the_corners_of_every_wall() {
     // `size=9x7` puts the back wall at z=0, the left at x=0 and the right at x=8; each wall's
     // left end is the one on the left as seen from outside.
     for (side, left_end, right_end, facing) in [
-        ("front", (0, 6), (8, 6), "north"),
-        ("back", (8, 0), (0, 0), "south"),
-        ("left", (0, 0), (0, 6), "east"),
-        ("right", (8, 6), (8, 0), "west"),
+        ("front", (1, 6), (7, 6), "north"),
+        ("back", (7, 0), (1, 0), "south"),
+        ("left", (0, 1), (0, 5), "east"),
+        ("right", (8, 5), (8, 1), "west"),
     ] {
-        for (at, (x, z), hinge) in [("left", left_end, "right"), ("right", right_end, "left")] {
+        for (at, (x, z)) in [("left", left_end), ("right", right_end)] {
             let out = lowered(&hut(&format!("door side={side} at={at}")));
             assert_eq!(out.diagnostics, [], "{side} {at}");
             assert_eq!(
                 door_at(only_structure(&out), x, 1, z),
-                oak_door(facing, hinge),
+                oak_door(facing, "left"),
                 "{side} {at}",
             );
         }
@@ -121,10 +121,10 @@ fn two_doors_in_one_opening_contest_the_hinge_each_would_build() {
     let derived = "door side=front at=left";
     let over_derived = "`door` overwrites 2 voxels that `door` painted in the same phase, so which \
                         block the build keeps is decided by the order the two lines are written in";
-    // At this corner the derived hinge is `right`, so a written `left` differs from it either way.
+    // In an unbroken wall the derived hinge is `left`, so a written `right` differs either way.
     for (first, second, hinge) in [
-        ("door side=front at=left hinge=left", derived, "right"),
-        (derived, "door side=front at=left hinge=left", "left"),
+        ("door side=front at=left hinge=right", derived, "left"),
+        (derived, "door side=front at=left hinge=right", "right"),
     ] {
         let src = hut(&format!("{first}\n  {second}"));
         let out = lowered(&src);
@@ -134,21 +134,21 @@ fn two_doors_in_one_opening_contest_the_hinge_each_would_build() {
             "{first} / {second}",
         );
         assert_eq!(
-            front_door(&out, 0),
+            front_door(&out, 1),
             oak_door("north", hinge),
             "{first} / {second}"
         );
     }
-    // A written `right` builds what the derived door would have.
-    let src = hut(&format!("{derived}\n  door side=front at=left hinge=right"));
+    // A written `left` builds what the derived door would have.
+    let src = hut(&format!("{derived}\n  door side=front at=left hinge=left"));
     let out = lowered(&src);
     assert_eq!(out.diagnostics, []);
-    assert_eq!(front_door(&out, 0), oak_door("north", "right"));
+    assert_eq!(front_door(&out, 1), oak_door("north", "left"));
 }
 
 #[test]
 fn a_window_over_half_a_door_leaves_the_other_half_and_says_so() {
-    let window = "window side=front offset=0 y=2 size=1x1 mat_slot=glass";
+    let window = "window side=front offset=1 y=2 size=1x1 mat_slot=glass";
     let src = hut(&format!("door side=front at=left\n  {window}"));
     let out = lowered(&src);
     assert_eq!(
@@ -165,9 +165,9 @@ fn a_window_over_half_a_door_leaves_the_other_half_and_says_so() {
     );
     let ba = only_structure(&out);
     assert_eq!(
-        door_at(ba, 0, 1, 6),
+        door_at(ba, 1, 1, 6),
         [
-            oak_door("north", "right")[0].clone(),
+            oak_door("north", "left")[0].clone(),
             "minecraft:glass_pane[]".to_owned(),
         ],
     );
@@ -252,11 +252,11 @@ fn a_door_its_own_phase_split_is_not_blamed_on_a_later_phase() {
     for (door, opening, later, x, built) in [
         (
             "door side=front at=left",
-            "window side=front offset=0 y=2 size=1x1 mat_slot=glass",
-            "sign at=0,2,6",
-            0,
+            "window side=front offset=1 y=2 size=1x1 mat_slot=glass",
+            "sign at=1,2,6",
+            1,
             [
-                oak_door("north", "right")[0].clone(),
+                oak_door("north", "left")[0].clone(),
                 "minecraft:oak_sign[rotation=0]".to_owned(),
             ],
         ),
@@ -308,14 +308,14 @@ fn a_door_faces_into_the_struct_from_every_side() {
 
 #[test]
 fn a_written_hinge_and_open_are_built_as_written_and_recorded_as_intent() {
-    // At the left corner the derived hinge is `right`, so the written `left` is what is built.
-    let src = hut("door side=front at=left hinge=left open=true");
+    // In an unbroken wall the derived hinge is `left`, so the written `right` is what is built.
+    let src = hut("door side=front at=left hinge=right open=true");
     let out = lowered(&src);
     assert_eq!(out.diagnostics, []);
     assert_eq!(
-        front_door(&out, 0),
+        front_door(&out, 1),
         ["lower", "upper"].map(|half| format!(
-            "minecraft:oak_door[facing=north,half={half},hinge=left,open=true]"
+            "minecraft:oak_door[facing=north,half={half},hinge=right,open=true]"
         )),
     );
     let module = cairn_lang_core::parse(&src).expect("parse");
@@ -326,7 +326,7 @@ fn a_written_hinge_and_open_are_built_as_written_and_recorded_as_intent() {
         .iter()
         .map(|(key, value)| (key.as_str(), &src[value.span.clone()]))
         .collect();
-    assert_eq!(intent, [("hinge", "left"), ("open", "true")]);
+    assert_eq!(intent, [("hinge", "right"), ("open", "true")]);
 }
 
 #[test]
@@ -343,19 +343,19 @@ fn the_door_records_both_halves_as_its_resolved_state() {
                 "state": {
                     "id": "minecraft:oak_door",
                     "properties": {
-                        "facing": "north", "half": "lower", "hinge": "right", "open": "false"
+                        "facing": "north", "half": "lower", "hinge": "left", "open": "false"
                     },
                 },
-                "runs": [{ "from": [0, 1, 6], "len": 1 }],
+                "runs": [{ "from": [1, 1, 6], "len": 1 }],
             },
             {
                 "state": {
                     "id": "minecraft:oak_door",
                     "properties": {
-                        "facing": "north", "half": "upper", "hinge": "right", "open": "false"
+                        "facing": "north", "half": "upper", "hinge": "left", "open": "false"
                     },
                 },
-                "runs": [{ "from": [0, 2, 6], "len": 1 }],
+                "runs": [{ "from": [1, 2, 6], "len": 1 }],
             },
         ]),
     );

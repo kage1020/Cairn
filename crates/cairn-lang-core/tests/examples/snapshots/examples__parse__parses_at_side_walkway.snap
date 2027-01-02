@@ -54,7 +54,7 @@ items:
           - key: id
             value:
               kind: Ident
-              value: east_corner
+              value: east_end
           - key: side
             value:
               kind: Ident
@@ -128,7 +128,7 @@ items:
           - key: id
             value:
               kind: Ident
-              value: west_corner
+              value: west_end
           - key: side
             value:
               kind: Ident
@@ -225,13 +225,13 @@ items:
           - kind: DotRef
             value:
               - west
-              - east_corner
+              - east_end
           - kind: Ident
             value: to
           - kind: DotRef
             value:
               - east
-              - west_corner
+              - west_end
         args:
           - key: path
             value:
