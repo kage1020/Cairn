@@ -250,15 +250,19 @@ Each term counts only the members that will paint:
 
 - `overhang`: the largest `overhang=` on any roof that will draw (a `kind=` the compiler knows,
   plus a `slope_to=` if that kind is `shed`).
-- `wall_top`: the largest `N + height` over the walls whose `mat_slot=` resolves, `N` being the
-  enclosing level's offset and `0` in the body. The rows `to_roof=true` gains are not counted: they
-  lie under a roof, whose rise already holds them.
+- `wall_top`: the row a roof seats on. It is the largest `N + height` over the walls whose
+  `mat_slot=` resolves, `N` being the enclosing level's offset and `0` in the body. With no such
+  walls it is the highest row a `column` reaches, so a pavilion's roof rests on its posts, and with
+  no column either it is `0`, so a tent's roof lies on the base plane. The rows `to_roof=true` gains
+  are not counted: they lie under a roof, whose rise already holds them.
 - `roof_extra`: the tallest per-kind contribution from [§4.3](#43-gable-roof-voxel-rules)–[§4.6](#46-flat-roof-voxel-rules).
 - `1`: the base plane, which every struct has.
-- `built`: one more than the highest row that a `floor` whose `mat_slot=` resolves lies on, or that
-  an `origin=imported` raw member names, the last copy of its `raw_repeat` included, `N` being the
-  enclosing level's offset ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)), and
-  `0` with none.
+- `built`: one more than the highest row a member reaches by rows its own line names, and `0` with
+  none. They are the row a `floor` lies on, the box of a `fill` or `raw_fill`, the cells of a
+  `column`, the def a `place` stands in the body, and the one cell any other member's `at=` names as
+  a coordinate triple ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)). The last copy of
+  a `repeat=` or a `raw_repeat` counts, and so does the enclosing level's offset. An `arch` cuts
+  what other members built, so it does not count.
 - `void`: the layers a `circuit` line reserves under the base plane once the struct's logic lays a
   circuit in them, raising every other row by as many, while a `def` placed in a `site` has its
   origin lowered by as many ([Redstone §14.5](/spec/redstone/#145-place-and-route)), and `0`
@@ -302,10 +306,16 @@ other raised `level` covers a lower storey, which is reserved for a later extens
 storey does not widen the footprint, and its height does not raise `Dims.y`. The same holds for
 every way a member drops out: a `roof` with no `kind=`, a `shed` with no `slope_to=` and a `roof`
 whose `footprint=` or `bounds=` takes a value other than its one
-([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls` or
-a `floor` whose material does not resolve do not raise `Dims.y`.
+([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls`, a
+`floor` or a `fill` whose material does not resolve do not raise `Dims.y`, nor does a line
+refused for a cell outside the footprint.
 
-The material half applies to `walls` and `floor` and not to `roof`, because a roof whose `mat_slot=` does not
+So nothing has to hold a build up to its height. A gate of two `column`s and a `fill` across them
+needs no `walls`, and a chimney, a parapet or a flagpole stands above the roof, which seats where it
+would without them. A member set by a wall, such as a `window` or a sign at `<side>.outside`, names
+a row of that wall and raises nothing.
+
+The material half applies to `walls`, `floor` and `fill` and not to `roof`, because a roof whose `mat_slot=` does not
 resolve falls back to a material of its own and still draws. A themeless struct shows the asymmetry:
 its walls are not built and take up no rows, while a `roof kind=gable` over them still draws, seated
 where it would sit with no walls at all.

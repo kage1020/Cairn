@@ -2,7 +2,7 @@
 //! a raw member that sizes the volume (`spec/materials-themes` "Raw blocks").
 
 use cairn_lang_core::DiagnosticCode;
-use cairn_lang_core::block_array::{BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims};
+use cairn_lang_core::block_array::{BlockArrayIr, BlockEntity, BlockEntityData, BlockState};
 
 use crate::common::{codes, findings, lowered, only_structure};
 
@@ -144,33 +144,6 @@ fn a_copy_and_another_line_that_build_one_cell_otherwise_conflict() {
 }
 
 #[test]
-fn a_last_copy_in_a_row_the_struct_reaches_but_does_not_build_waits() {
-    let src = "struct s size=5x5\n  walls height=3 mat_slot=w\n  \
-               raw_block mat=minecraft:stone at=0,0,0\n  raw_repeat count=2 step=0,1,0\n    \
-               raw_block mat=minecraft:glass at=1,0,1\n";
-    let out = lowered(src);
-    let mut found = findings(src, &out);
-    assert_eq!(found.remove(0).0, DiagnosticCode::NoThemeBound);
-    assert_eq!(
-        found,
-        [(
-            DiagnosticCode::DeferredMember,
-            "raw_block mat=minecraft:glass at=1,0,1",
-            "raw_block `at=1,0,1`, whose last of 2 `raw_repeat` copies lands at 1,1,1, does not \
-             fit in the struct (dims.y=1)",
-            vec![
-                "a `walls` member that would reach this row paints nothing; the block is placed \
-                 once that member's material resolves to a block",
-            ],
-        )],
-    );
-    assert_eq!(
-        built_by(&out, "raw_block"),
-        [("minecraft:stone".to_owned(), vec![(0, 0, 0)])],
-    );
-}
-
-#[test]
 fn a_raw_repeat_under_a_level_is_measured_from_the_level() {
     let src = "struct s size=5x3\n  raw_block mat=minecraft:stone at=0,3,0 origin=imported\n  \
                level y=1\n    raw_repeat count=2 step=0,1,0\n      \
@@ -205,27 +178,6 @@ fn a_copy_outside_the_footprint_refuses_the_raw_member() {
         )],
     );
     assert_eq!(built_by(&out, "raw_block"), []);
-}
-
-#[test]
-fn a_copy_above_the_struct_refuses_the_raw_member() {
-    let src = "struct s size=5x3\n  level y=1\n    raw_repeat count=2 step=0,1,0\n      \
-               raw_block mat=minecraft:stone at=0,0,0\n";
-    let out = lowered(src);
-    assert_eq!(
-        findings(src, &out),
-        [(
-            DiagnosticCode::InvalidMember,
-            "raw_block mat=minecraft:stone at=0,0,0",
-            "raw_block `at=0,0,0`, whose last of 2 `raw_repeat` copies lands at 0,1,0 under \
-             `level y=1` (row 2), does not fit in the struct (dims.y=1)",
-            vec![
-                "the struct's top row is 0, below this raw_block's `level y=1`",
-                "lower the raw_block's `level` or its `raw_repeat`'s `count=` or `step=`, or \
-                 raise the `walls` to reach its rows",
-            ],
-        )],
-    );
 }
 
 #[test]
@@ -317,38 +269,6 @@ fn a_single_copy_at_no_step_is_the_raw_member_written_once() {
     assert_eq!(
         built_by(&out, "raw_block"),
         [("minecraft:stone".to_owned(), vec![(1, 0, 1)])],
-    );
-}
-
-#[test]
-fn an_imported_raw_member_sizes_the_volume_to_its_last_copy() {
-    let src = "struct s size=5x3\n  raw_repeat count=3 step=0,2,0\n    \
-               raw_fill mat=minecraft:stone from=0,0,0 to=1,1,0 origin=imported\n";
-    let out = lowered(src);
-    assert_eq!(findings(src, &out), []);
-    assert_eq!(only_structure(&out).dims, Dims { x: 5, y: 6, z: 3 });
-}
-
-#[test]
-fn a_raw_member_without_origin_imported_does_not_size_the_volume() {
-    let imported = "struct s size=5x3\n  raw_block mat=minecraft:stone at=1,4,1 origin=imported\n";
-    let out = lowered(imported);
-    assert_eq!(findings(imported, &out), []);
-    assert_eq!(only_structure(&out).dims, Dims { x: 5, y: 5, z: 3 });
-
-    let authored = "struct s size=5x3\n  raw_block mat=minecraft:stone at=1,4,1\n";
-    let out = lowered(authored);
-    assert_eq!(
-        findings(authored, &out),
-        [(
-            DiagnosticCode::InvalidMember,
-            "raw_block mat=minecraft:stone at=1,4,1",
-            "raw_block `at=1,4,1` does not fit in the struct (dims.y=1)",
-            vec![
-                "the cell's `y` runs from 0 to 0, the struct's top row",
-                "lower the raw_block's `at=`, or raise the `walls` to reach its rows",
-            ],
-        )],
     );
 }
 

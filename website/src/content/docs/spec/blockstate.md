@@ -125,8 +125,9 @@ without `repeat=` stands once, and its `step=` moves nothing. The column's `mat_
 block, and a column without one is built from the registry pack's `@column.default`. A missing
 `height=` or one that is not a positive whole number, a `repeat=` that is not a positive whole
 number, a `repeat=` above 1 with no `step=` or with `step=0,0,0`, and a `step=` or an `at=` that is
-no triple are `E_INVALID_MEMBER`. A column, any copy of it included, is refused or deferred where a
-`fill`'s box over the same cells would be, and like a fill it does not size the volume.
+no triple are `E_INVALID_MEMBER`. So is a column with a copy outside the footprint. Like a fill it
+sizes the volume, and in a struct with no `walls` a `roof` seats on the tallest one ([Compilation
+Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)).
 
 An `arch` cuts an opening through the box between its `from=` and `to=` corners, read as a `fill`'s
 are, and springs it from upside-down stairs. It spans `x` or `z`: the longer of its box's `x` and
@@ -144,8 +145,9 @@ arch's `mat_slot=` names its stair, and an arch without one is built from the re
 `E_INCOMPATIBLE_MATERIAL`, and the arch is built from `@arch.default` beside the error. A span
 shorter than 2, a box as long on `x` as on `z` with no `axis=`, any other identifier for `axis=`,
 and what a column's series is refused for are `E_INVALID_MEMBER`, and an `axis=` that is no
-identifier is `W_IGNORED_ARGUMENT` and read as if the key were not written. An arch is refused or
-deferred where a `fill`'s box over its cells would be, and does not size the volume.
+identifier is `W_IGNORED_ARGUMENT` and read as if the key were not written. An arch does not size
+the volume: a box outside the footprint, or above every row the struct as written reaches, is
+`E_INVALID_MEMBER`, and one in a row the struct reaches but does not build is `W_DEFERRED_MEMBER`.
 
 A `note_block` sets one note block in the cell its coordinate triple names, `at=x,y,z` ([Syntax
 §5.1.1](/spec/syntax/#511-literals-and-separators)); a note block turns no way, so it takes no wall
@@ -438,12 +440,11 @@ out.
 
 `water` is the one fluid and `kind=source` the one kind, which a fill with no `kind=` pours too. A
 `fill` that writes both `mat_slot=` and `fluid=`, another fluid or kind, a `from=` or `to=` that is
-missing or not a triple, or a corner outside the struct is `E_INVALID_MEMBER`; a `kind=` on a fill
+missing or not a triple, or a corner outside the footprint is `E_INVALID_MEMBER`; a `kind=` on a fill
 with no `fluid=` is `W_IGNORED_ARGUMENT`, and a fill with neither `mat_slot=` nor `fluid=` is
-`E_MISSING_MATERIAL` ([Lint](/spec/lint/)). A fill does not size the volume
-([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)): one that
-reaches a row the struct as written reaches and does not build is `W_DEFERRED_MEMBER`, waiting on
-the member that would build the row.
+`E_MISSING_MATERIAL` ([Lint](/spec/lint/)). A fill of either kind sizes
+the volume: the struct is at least as tall as the highest row it reaches
+([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)).
 
 A three-valued `waterlogged=auto|true|false` is allowed, for leaving an air pocket inside a tank
 (explicit `false`), distinguishing source from flowing, and version differences in the waterloggable

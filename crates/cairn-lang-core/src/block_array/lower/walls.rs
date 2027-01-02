@@ -129,10 +129,10 @@ pub(super) fn closed_columns(row: u32, ctx: &StructCtx<'_>) -> HashSet<(u32, u32
     if ctx.wall_column.contains_rows(row, 1) {
         return ring().collect();
     }
-    if row <= ctx.wall_top || row > ctx.wall_top.saturating_add(ctx.rise) {
+    if row <= ctx.seat || row > ctx.seat.saturating_add(ctx.rise) {
         return HashSet::new();
     }
-    let undersides = roof_undersides(ctx.wall_top, ctx);
+    let undersides = roof_undersides(ctx.seat, ctx);
     let over_the_slope = undersides
         .iter()
         .filter(|&(_, underside)| row > *underside)
@@ -167,7 +167,7 @@ fn ring(ctx: &StructCtx<'_>) -> Vec<((u32, u32), bool)> {
 /// none unless that row is the wall top.
 fn roof_undersides(end: u32, ctx: &StructCtx<'_>) -> HashMap<(u32, u32), u32> {
     let mut undersides = HashMap::new();
-    if end != ctx.wall_top {
+    if end != ctx.seat {
         return undersides;
     }
     let roofs = ctx
@@ -186,7 +186,7 @@ fn roof_undersides(end: u32, ctx: &StructCtx<'_>) -> HashMap<(u32, u32), u32> {
 /// The `W_IGNORED_ARGUMENT` on a `to_roof=true` its struct holds no roof for, written on walls
 /// that end at row `end`: `spec/lint` "Error vs warning".
 fn routed_past(member: &Member, end: u32, ctx: &StructCtx<'_>) -> Option<Diagnostic> {
-    let wall_top = ctx.wall_top;
+    let seat = ctx.seat;
     let (primary, note) = if ctx.written.roofs == 0 {
         (
             "`to_roof=true` carries the walls up to a roof, and this struct writes no `roof`; the \
@@ -196,14 +196,14 @@ fn routed_past(member: &Member, end: u32, ctx: &StructCtx<'_>) -> Option<Diagnos
              argument"
                 .to_owned(),
         )
-    } else if end < wall_top {
+    } else if end < seat {
         (
             format!(
-                "`to_roof=true` is read on the walls that end at the wall top, row {wall_top}, \
+                "`to_roof=true` is read on the walls that end at the wall top, row {seat}, \
                  and these end at row {end}; the value was ignored"
             ),
             format!(
-                "a roof seats on row {wall_top}, so the walls that end there are the ones that \
+                "a roof seats on row {seat}, so the walls that end there are the ones that \
                  rise to it — write `to_roof=true` on those, or remove the argument"
             ),
         )

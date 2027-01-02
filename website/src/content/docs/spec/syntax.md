@@ -147,10 +147,11 @@ attributes: `[y=2,side=front]` is two of them, and `[at=1,2,3, y=2]` a triple an
 space on either side of a `,` inside the triple, two components alone, a fourth component, and a
 `-` before a component are each refused at the literal.
 
-A cell outside the footprint, or above the top row the scope as written reaches ([Compilation Model
-§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), is outside the scope. The member
-that reads the triple refuses it as `E_INVALID_MEMBER`, as one refuses an `offset=` at or past its
-wall's length. These keys read a triple, and no other key does:
+A cell outside the footprint is outside the scope, and the member that reads the triple refuses it
+as `E_INVALID_MEMBER`, as one refuses an `offset=` at or past its wall's length. No row is too high:
+the struct is as tall as the highest row a triple names, but for an `arch`'s, which cuts what stands
+there ([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). These
+keys read a triple, and no other key does:
 
 - the `from=` and `to=` of a `fill` ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)), a
   `raw_fill` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)) and an `arch`
@@ -719,7 +720,8 @@ server shows the entry's own line on hover.
     row to the wall. See [§5.4](#54-selectors).
   - **`anchor=`.** The cell of the window `offset=` and `y=` place, `bottom_left` when absent. See
     [Entities §8.2](/spec/entities/#82-anchor-conventions).
-- **`roof`.** A roof over the walls, in the shape its `kind=` names. See [Compilation Model
+- **`roof`.** A roof over the walls, in the shape its `kind=` names. In a struct with no `walls` it
+  seats on the tallest `column`, and with neither it lies on the base plane. See [Compilation Model
   §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
   - **`kind=`.** Its shape: `gable`, `shed`, `hip` or `flat`.
   - **`overhang=`.** How many columns it reaches past the walls on every side.

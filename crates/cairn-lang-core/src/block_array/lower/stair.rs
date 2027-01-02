@@ -315,7 +315,10 @@ fn above_the_struct(member: &Member, y_world: u32, ctx: &StructCtx<'_>) -> Diagn
         };
         notes.push(format!("{rows} on {}", ctx.shortfall().members()));
     }
-    notes.push("lower the stair or its `level`, or raise the `walls` to reach its row".to_owned());
+    notes.push(format!(
+        "lower the stair or its `level`, or {} to reach its row",
+        ctx.raise(),
+    ));
     diag_invalid_member(member, past_the_struct(y_world, ctx), notes)
 }
 

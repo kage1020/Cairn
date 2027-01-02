@@ -376,19 +376,19 @@ fn the_footprint_alone_is_given_only_once_its_base_row_is_past_the_maximum() {
 }
 
 #[test]
-fn an_imported_raw_member_is_named_as_what_raises_y_with_its_last_copy_and_level() {
+fn a_raw_member_is_named_as_what_raises_y_with_its_last_copy_and_level() {
     let source = "@cairn 2026.06\nstruct s size=100x100\n  \
-                  raw_block mat=minecraft:stone at=1,2000,1 origin=imported\n";
+                  raw_block mat=minecraft:stone at=1,2000,1\n";
     assert_eq!(
         too_large(source),
         [(
-            "struct s size=100x100\n  raw_block mat=minecraft:stone at=1,2000,1 origin=imported",
+            "struct s size=100x100\n  raw_block mat=minecraft:stone at=1,2000,1",
             extent_of("100x2001x100"),
             vec![
                 (None, "X and Z are `size=100x100`".to_owned()),
                 (
-                    Some("raw_block mat=minecraft:stone at=1,2000,1 origin=imported"),
-                    "Y is 2001, as this imported raw member names row 2000".to_owned(),
+                    Some("raw_block mat=minecraft:stone at=1,2000,1"),
+                    "Y is 2001, as this raw_block reaches row 2000".to_owned(),
                 ),
                 (None, OUT_OF_SCALE.to_owned()),
             ],
@@ -396,7 +396,7 @@ fn an_imported_raw_member_is_named_as_what_raises_y_with_its_last_copy_and_level
     );
     let source = "@cairn 2026.06\nstruct s size=100x100\n  level y=5\n    \
                   raw_repeat count=1000 step=0,3,0\n      \
-                  raw_block mat=minecraft:stone at=1,2,1 origin=imported\n";
+                  raw_block mat=minecraft:stone at=1,2,1\n";
     assert_eq!(
         too_large(source),
         [(
@@ -405,9 +405,9 @@ fn an_imported_raw_member_is_named_as_what_raises_y_with_its_last_copy_and_level
             vec![
                 (None, "X and Z are `size=100x100`".to_owned()),
                 (
-                    Some("raw_block mat=minecraft:stone at=1,2,1 origin=imported"),
-                    "Y is 3005, as the last of this imported raw member's 1000 `raw_repeat` \
-                     copies lands on row 3004, counting `level y=5`"
+                    Some("raw_block mat=minecraft:stone at=1,2,1"),
+                    "Y is 3005, as the last of this raw_block's 1000 `raw_repeat` \
+                     copies reaches row 3004, counting `level y=5`"
                         .to_owned(),
                 ),
                 (None, OUT_OF_SCALE.to_owned()),
@@ -419,7 +419,7 @@ fn an_imported_raw_member_is_named_as_what_raises_y_with_its_last_copy_and_level
 #[test]
 fn copies_that_do_not_step_up_leave_the_raw_member_named_by_its_own_row() {
     let source = "@cairn 2026.06\nstruct s size=100x100\n  raw_repeat count=50 step=0,0,1\n    \
-                  raw_block mat=minecraft:stone at=1,20000,1 origin=imported\n";
+                  raw_block mat=minecraft:stone at=1,20000,1\n";
     assert_eq!(
         too_large(source),
         [(
@@ -428,8 +428,8 @@ fn copies_that_do_not_step_up_leave_the_raw_member_named_by_its_own_row() {
             vec![
                 (None, "X and Z are `size=100x100`".to_owned()),
                 (
-                    Some("raw_block mat=minecraft:stone at=1,20000,1 origin=imported"),
-                    "Y is 20001, as this imported raw member names row 20000".to_owned(),
+                    Some("raw_block mat=minecraft:stone at=1,20000,1"),
+                    "Y is 20001, as this raw_block reaches row 20000".to_owned(),
                 ),
                 (None, OUT_OF_SCALE.to_owned()),
             ],
@@ -437,11 +437,11 @@ fn copies_that_do_not_step_up_leave_the_raw_member_named_by_its_own_row() {
     );
 }
 
-/// A 100x100 struct of `walls` and an imported `raw_block` at `at`.
+/// A 100x100 struct of `walls` and a `raw_block` at `at`.
 fn walls_beside_a_raw_member(walls: &str, at: &str) -> String {
     format!(
         "@cairn 2026.06\n{THEME}struct s size=100x100\n  {walls}\n  \
-         raw_block mat=minecraft:stone at={at} origin=imported\n"
+         raw_block mat=minecraft:stone at={at}\n"
     )
 }
 
@@ -460,8 +460,7 @@ fn raised_to_3001_by<'a>(source: &'a str, member: &'a str, note: &str) -> Vec<To
 }
 
 #[test]
-fn walls_or_an_imported_raw_member_is_named_for_y_whichever_reaches_higher_and_the_first_of_a_tie()
-{
+fn walls_or_a_raw_member_is_named_for_y_whichever_reaches_higher_and_the_walls_of_a_tie() {
     let (walls, by_walls) = (
         "walls mat_slot=wall height=3000",
         "Y is 3001: the base row and these walls' `height=3000`",
@@ -476,8 +475,8 @@ fn walls_or_an_imported_raw_member_is_named_for_y_whichever_reaches_higher_and_t
         too_large(&higher_raw),
         raised_to_3001_by(
             &higher_raw,
-            "raw_block mat=minecraft:stone at=1,3000,1 origin=imported",
-            "Y is 3001, as this imported raw member names row 3000",
+            "raw_block mat=minecraft:stone at=1,3000,1",
+            "Y is 3001, as this raw_block reaches row 3000",
         ),
     );
     let tied = walls_beside_a_raw_member(walls, "1,3000,1");
@@ -531,7 +530,7 @@ fn an_extent_past_u32_is_given_exactly_rather_than_clamped() {
         )],
     );
     let source = "@cairn 2026.06\nstruct s size=3x3\n  \
-                  raw_block mat=minecraft:stone at=1,5000000000,1 origin=imported\n";
+                  raw_block mat=minecraft:stone at=1,5000000000,1\n";
     assert_eq!(
         too_large(source),
         [(
@@ -542,8 +541,8 @@ fn an_extent_past_u32_is_given_exactly_rather_than_clamped() {
             vec![
                 (None, "X and Z are `size=3x3`".to_owned()),
                 (
-                    Some("raw_block mat=minecraft:stone at=1,5000000000,1 origin=imported"),
-                    "Y is 5000000001, as this imported raw member names row 5000000000".to_owned(),
+                    Some("raw_block mat=minecraft:stone at=1,5000000000,1"),
+                    "Y is 5000000001, as this raw_block reaches row 5000000000".to_owned(),
                 ),
                 (None, OUT_OF_SCALE.to_owned()),
             ],

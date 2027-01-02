@@ -220,25 +220,6 @@ fn a_raw_member_builds_in_a_scope_with_no_theme() {
 }
 
 #[test]
-fn a_raw_member_sizes_no_row_of_the_volume() {
-    let src = "struct s size=3x3\n  raw_block mat=minecraft:stone at=1,1,1\n";
-    let out = lowered(src);
-    assert_eq!(
-        findings(src, &out),
-        [(
-            DiagnosticCode::InvalidMember,
-            "raw_block mat=minecraft:stone at=1,1,1",
-            "raw_block `at=1,1,1` does not fit in the struct (dims.y=1)",
-            vec![
-                "the cell's `y` runs from 0 to 0, the struct's top row",
-                "lower the raw_block's `at=`, or raise the `walls` to reach its rows",
-            ],
-        )],
-    );
-    assert_eq!(only_structure(&out).dims.y, 1);
-}
-
-#[test]
 fn a_raw_member_whose_line_names_no_block_or_no_cell_is_refused() {
     const BLOCK_ID: &str = "write `mat=` as the block id itself, `namespace:path`, as in \
                             `mat=minecraft:stone`";
@@ -381,51 +362,6 @@ fn a_canonical_token_on_a_raw_member_is_answered_with_the_id_the_target_writes_i
 }
 
 #[test]
-fn a_raw_member_above_the_struct_is_refused_and_one_a_roof_may_reach_is_deferred() {
-    let src = bin("raw_block mat=minecraft:stone at=1,9,1");
-    let out = lowered(&src);
-    assert_eq!(
-        findings(&src, &out),
-        [(
-            DiagnosticCode::InvalidMember,
-            "raw_block mat=minecraft:stone at=1,9,1",
-            "raw_block `at=1,9,1` does not fit in the struct (dims.y=4)",
-            vec![
-                "the cell's `y` runs from 0 to 3, the struct's top row",
-                "lower the raw_block's `at=`, or raise the `walls` to reach its rows",
-            ],
-        )],
-    );
-
-    let src = format!(
-        "{BIN_THEME}struct s size=5x4\n  walls mat_slot=wall height=2\n  roof mat_slot=wall\n  \
-         level y=3\n    raw_block mat=minecraft:stone at=1,0,1\n"
-    );
-    let out = lowered(&src);
-    assert_eq!(
-        findings(&src, &out),
-        [
-            (
-                DiagnosticCode::InvalidMember,
-                "roof mat_slot=wall",
-                "missing `kind=` (expected one of gable, shed, hip, flat)",
-                vec![],
-            ),
-            (
-                DiagnosticCode::DeferredMember,
-                "raw_block mat=minecraft:stone at=1,0,1",
-                "raw_block `at=1,0,1` under `level y=3` (row 3) does not fit in the struct \
-                 (dims.y=3)",
-                vec![
-                    "a `roof` whose `kind=` or `slope_to=` does not read may rise to this row; \
-                     the block is placed once that roof draws",
-                ],
-            ),
-        ],
-    );
-}
-
-#[test]
 fn phase_order_not_line_order_puts_a_raw_member_over_the_walls() {
     let src = format!(
         "{BIN_THEME}struct s size=5x4\n  raw_fill mat=minecraft:air from=0,1,0 to=4,1,0\n  \
@@ -460,110 +396,45 @@ fn a_raw_member_keeps_a_block_id_outside_the_minecraft_namespace() {
 }
 
 #[test]
-fn a_raw_fill_above_the_struct_is_refused() {
-    let src = bin("raw_fill mat=minecraft:stone from=1,1,1 to=1,9,1");
+fn a_raw_member_builds_above_walls_that_paint_nothing() {
+    let src = "struct s size=5x5\n  walls height=3 mat_slot=w\n  \
+               raw_block mat=minecraft:stone at=1,1,1\n";
+    let out = lowered(src);
+    let codes: Vec<DiagnosticCode> = out.diagnostics.iter().map(|found| found.code).collect();
+    assert_eq!(codes, [DiagnosticCode::NoThemeBound]);
+    assert_eq!(
+        built_by(&out, "raw_block"),
+        [("minecraft:stone".to_owned(), vec![(1, 1, 1)])],
+    );
+}
+
+#[test]
+fn a_raw_member_outside_the_footprint_is_still_refused_for_its_mat() {
+    let line = "raw_block mat=@stone at=9,0,0";
+    let src = format!("struct s size=5x5\n  {line}\n");
     let out = lowered(&src);
     assert_eq!(
         findings(&src, &out),
-        [(
-            DiagnosticCode::InvalidMember,
-            "raw_fill mat=minecraft:stone from=1,1,1 to=1,9,1",
-            "raw_fill `to=1,9,1` does not fit in the struct (dims.y=4)",
-            vec![
-                "a corner's `y` runs from 0 to 3, the struct's top row",
-                "lower the raw_fill's box, or raise the `walls` to reach its rows",
-            ],
-        )],
-    );
-}
-
-/// No theme binds the walls, so only the floor row builds and every raw member above it waits.
-const UNTHEMED: &str = "struct s size=5x5\n  walls height=3 mat_slot=w\n  \
-                        raw_block mat=minecraft:stone at=0,0,0\n";
-
-/// The findings on `src` after the `W_NO_THEME_BOUND` its struct opens with.
-fn past_no_theme<'a>(src: &'a str, out: &'a BlockArrayIr) -> Vec<Finding<'a>> {
-    let mut found = findings(src, out);
-    assert_eq!(found.remove(0).0, DiagnosticCode::NoThemeBound);
-    found
-}
-
-/// The note on a raw block that waits for the walls' row.
-const WAITS: &str = "a `walls` member that would reach this row paints nothing; the block is \
-                     placed once that member's material resolves to a block";
-
-#[test]
-fn a_raw_member_with_no_theme_builds_in_the_rows_left_and_waits_above_them() {
-    let line = "raw_block mat=minecraft:stone at=1,1,1";
-    let src = format!("{UNTHEMED}  {line}\n");
-    let out = lowered(&src);
-    assert_eq!(
-        past_no_theme(&src, &out),
-        [(
-            DiagnosticCode::DeferredMember,
-            line,
-            "raw_block `at=1,1,1` does not fit in the struct (dims.y=1)",
-            vec![WAITS],
-        )],
-    );
-    assert_eq!(
-        built_by(&out, "raw_block"),
-        [("minecraft:stone".to_owned(), vec![(0, 0, 0)])],
-    );
-}
-
-#[test]
-fn a_raw_member_whose_cells_wait_or_are_refused_is_still_refused_for_its_mat() {
-    const BLOCK_ID: &str = "write `mat=` as the block id itself, `namespace:path`, as in \
-                            `mat=minecraft:stone`";
-    const CANONICAL: &str = "`@stone` is a canonical token, which a theme binds to a \
-                             `mat_slot=`; write `mat=minecraft:stone` to place the block it names";
-    let token = "raw_block `mat=` must be a block id, not token `@stone`";
-    for (line, cells, mat) in [
-        (
-            "raw_block mat=@stone at=1,1,1",
-            (
-                DiagnosticCode::DeferredMember,
-                "raw_block `at=1,1,1` does not fit in the struct (dims.y=1)",
-                vec![WAITS],
-            ),
-            (token, vec![BLOCK_ID, CANONICAL]),
-        ),
-        (
-            "raw_block at=1,1,1",
-            (
-                DiagnosticCode::DeferredMember,
-                "raw_block `at=1,1,1` does not fit in the struct (dims.y=1)",
-                vec![WAITS],
-            ),
-            (
-                "raw_block has no `mat=`, so nothing says which block it places",
-                vec![BLOCK_ID],
-            ),
-        ),
-        (
-            "raw_block mat=@stone at=9,0,0",
+        [
             (
                 DiagnosticCode::InvalidMember,
+                line,
                 "raw_block `at=9,0,0` lies outside the struct's `size=5x5` footprint",
                 vec!["the cell's `x` runs from 0 to 4 and its `z` from 0 to 4"],
             ),
-            (token, vec![BLOCK_ID, CANONICAL]),
-        ),
-    ] {
-        let src = format!("{UNTHEMED}  {line}\n");
-        let out = lowered(&src);
-        let (code, primary, notes) = cells;
-        let (mat_primary, mat_notes) = mat;
-        assert_eq!(
-            past_no_theme(&src, &out),
-            [
-                (code, line, primary, notes),
-                (DiagnosticCode::InvalidMember, line, mat_primary, mat_notes),
-            ],
-            "{line}",
-        );
-    }
+            (
+                DiagnosticCode::InvalidMember,
+                line,
+                "raw_block `mat=` must be a block id, not token `@stone`",
+                vec![
+                    "write `mat=` as the block id itself, `namespace:path`, as in \
+                     `mat=minecraft:stone`",
+                    "`@stone` is a canonical token, which a theme binds to a `mat_slot=`; write \
+                     `mat=minecraft:stone` to place the block it names",
+                ],
+            ),
+        ],
+    );
 }
 
 #[test]

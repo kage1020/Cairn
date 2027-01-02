@@ -196,7 +196,7 @@ fn a_part_outside_the_footprint_or_the_array_is_refused_and_leaves_no_palette_en
     let src = "theme t:\n  slot wall -> @cobblestone\n\n\
                struct s size=7x5\n  walls mat_slot=wall height=3\n  \
                repeater at=9,1,1 facing=east\n  \
-               redstone_dust at=1,7,1\n  \
+               redstone_dust at=1,1,7\n  \
                redstone_torch at=front.outside offset=1 y=1\n";
     let out = lowered(src);
     let found: Vec<String> = findings(src, &out)
@@ -208,8 +208,8 @@ fn a_part_outside_the_footprint_or_the_array_is_refused_and_leaves_no_palette_en
         [
             "E_INVALID_MEMBER: repeater at=9,1,1 facing=east: repeater `at=9,1,1` lies outside the \
              struct's `size=7x5` footprint",
-            "E_INVALID_MEMBER: redstone_dust at=1,7,1: redstone_dust `at=1,7,1` does not fit in the \
-             struct (dims.y=4)",
+            "E_INVALID_MEMBER: redstone_dust at=1,1,7: redstone_dust `at=1,1,7` lies outside the \
+             struct's `size=7x5` footprint",
             "E_INVALID_MEMBER: redstone_torch at=front.outside offset=1 y=1: redstone_torch \
              `at=front.outside` at y=1 has no exterior voxel to sit on",
         ],

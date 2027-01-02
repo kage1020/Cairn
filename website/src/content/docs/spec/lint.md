@@ -689,15 +689,15 @@ the author to a line that is correct.
 on `code` can tell a struct that will not build from a template that will not instantiate.
 
 `W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=`,
-`level y=` and the row an `origin=imported` raw member names are each range-checked on their own,
-and this is the product of them being out of reach ([Compilation Model
+`level y=` and the rows a member names itself are each range-checked on their own, and this is the
+product of them being out of reach ([Compilation Model
 §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). The finding gives the extent
 exactly, however far past `u32` an axis reaches, or only the footprint when the base row alone holds
 more voxels than the maximum. Its notes name what sets each axis: `size=` and the roof with the
 largest `overhang=` for X and Z, and for Y the walls whose top row is highest, with their `level y=`
-and the roof that rises most over them, the roof alone when no walls stand, or the imported raw
-member that names the highest row, with the last of its `raw_repeat` copies when they step up. It is
-a warning rather than an error, matching the two above: the scope is skipped and the rest of the
+and the roof that rises most over them, the `column` that roof seats on or the roof alone when no
+walls stand, or the member whose own rows reach highest, with the last of its copies when they step
+up. It is a warning rather than an error, matching the two above: the scope is skipped and the rest of the
 build is unaffected.
 
 `W_PALETTE_TOO_LARGE` is the same kind of limit on what a scope paints rather than where. Every
@@ -750,8 +750,9 @@ raw member's `origin=` other than `imported`), a string longer than the target's
 ([Entities §8.1](/spec/entities/#81-two-tiers)), or arguments that put it outside its struct as
 written: a `window` past the end of its wall, a `door` or `window` whose rows no course of the walls
 holds, an eave `stair` above the struct or on one where no `roof` has an `overhang=` of at least 1,
-a `fill` or `raw_fill` with a corner outside the struct, or a `raw_block` whose `at=` is outside it,
-by any copy a `raw_repeat` writes ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)). The
+an `arch` above it, or a `fill`, a `column`, a raw member or another line with a cell outside its
+footprint, by any copy a `repeat=` or a `raw_repeat` writes ([Syntax
+§5.1.1](/spec/syntax/#511-literals-and-separators)). The
 struct as written is every member at the size its line asks for, whether or not it builds: a `roof`
 that draws nothing still rises and overhangs as its line says, and an unreadable value counts as the
 default its `W_IGNORED_ARGUMENT` puts in its place. A `roof` whose `kind=` or `slope_to=` does not
@@ -765,8 +766,8 @@ is still read, so its signal stays in the netlist with no component behind it, a
 so in a note.
 
 A member the struct would have held had another member built is `W_DEFERRED_MEMBER` instead, with a
-note saying which member has the repair: a `walls` that paints nothing, a `roof` that draws nothing,
-or a `level` that is not placed. That member's finding, or the scope's `W_NO_THEME_BOUND`, says why
+note saying which member has the repair: a `walls`, `floor` or `fill` that paints nothing, a `roof`
+that draws nothing, or a `level` that is not placed. That member's finding, or the scope's `W_NO_THEME_BOUND`, says why
 it did not build. A member whose line is wrong too is `E_INVALID_MEMBER` all the same, and so is one
 whose line also writes what the pass does not lower yet, so neither hides a line's own fault. A
 `door`'s material is judged too, whatever refuses or defers it, so a refused material is not hidden

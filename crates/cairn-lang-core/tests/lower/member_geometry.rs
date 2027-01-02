@@ -617,20 +617,21 @@ fn a_refused_roof_s_overhang_leaves_the_footprint_alone() {
 #[test]
 fn a_roof_refused_for_its_extent_still_writes_the_rows_its_shape_rises_to() {
     let roof = "roof kind=flat mat_slot=wall footprint=level";
-    let raw = "raw_block mat=minecraft:stone at=2,4,1";
-    let source =
-        format!("{PRELUDE}struct s size=5x3\n  walls mat_slot=wall height=3\n  {roof}\n  {raw}\n");
+    let plate = "pressure_plate at=inside.front offset=2 y=4";
+    let source = format!(
+        "{PRELUDE}struct s size=5x3\n  walls mat_slot=wall height=3\n  {roof}\n  {plate}\n"
+    );
     let mut expected = refusals(
         roof,
         &[("roof has `footprint=level`, not `struct`", &[FOOTPRINT])],
     );
     expected.push((
         DiagnosticCode::DeferredMember,
-        raw.to_owned(),
-        "raw_block `at=2,4,1` does not fit in the struct (dims.y=4)".to_owned(),
+        plate.to_owned(),
+        "pressure_plate y=4 does not fit in the struct (dims.y=4)".to_owned(),
         vec![
-            "a `roof` that would rise to this row draws nothing; the block is placed once that \
-             roof draws"
+            "a `roof` that would rise to this row draws nothing; the plate fits once that roof \
+             draws"
                 .to_owned(),
         ],
     ));

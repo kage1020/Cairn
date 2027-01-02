@@ -1407,8 +1407,7 @@ fn a_raw_blocks_id_and_states_are_checked_as_any_blocks_are() {
 }
 
 #[test]
-fn a_raw_member_whose_cells_wait_is_still_checked_against_the_pinned_target() {
-    // `spec/materials-themes` "Raw blocks": no theme binds the walls, so the rows above 0 wait.
+fn a_raw_member_above_walls_that_paint_nothing_is_checked_against_the_pinned_target() {
     let source = "struct s size=3x3\n  walls height=3 mat_slot=w\n  \
                   raw_block mat=minecraft:oak_log[axs=x] at=1,1,1\n  \
                   raw_fill mat=minecraft:stonee from=0,1,0 to=0,1,2\n";
@@ -1419,30 +1418,12 @@ fn a_raw_member_whose_cells_wait_is_still_checked_against_the_pinned_target() {
         found,
         [
             (
-                DiagnosticCode::DeferredMember,
-                "raw_block mat=minecraft:oak_log[axs=x] at=1,1,1",
-                "raw_block `at=1,1,1` does not fit in the struct (dims.y=1)",
-                vec![
-                    "a `walls` member that would reach this row paints nothing; the block is \
-                     placed once that member's material resolves to a block",
-                ],
-            ),
-            (
                 DiagnosticCode::StateDomain,
                 "minecraft:oak_log[axs=x]",
                 "`minecraft:oak_log` has no state `axs` at test 2.0; its states are axis",
                 vec![
                     "did you mean `axis=x`?",
                     "remove `axs` from the state literal, or correct it to a state test 2.0 takes",
-                ],
-            ),
-            (
-                DiagnosticCode::DeferredMember,
-                "raw_fill mat=minecraft:stonee from=0,1,0 to=0,1,2",
-                "raw_fill `to=0,1,2` does not fit in the struct (dims.y=1)",
-                vec![
-                    "a `walls` member that would reach these rows paints nothing; the box is \
-                     filled once that member's material resolves to a block",
                 ],
             ),
             (
