@@ -143,7 +143,7 @@ Beyond those lists and that sentence, no rule reads the prose. A row's descripti
 
 ## Branches and pull requests
 
-`canary` is the trunk. `main` is the branch releases are published from, and nothing is published from anywhere else. Once a month, the release workflow opens a promote-to-main PR from `canary`. Merging it opens the release PR on `main`, and merging that publishes `main`. The workflow then opens a PR that merges `main` back into `canary`, so `canary` carries every release commit and hotfix before the next promote.
+`canary` is the trunk. `main` is the branch releases are published from, and nothing is published from anywhere else. Once a month, the release workflow opens a promote-to-main PR from `canary`. Merging it opens the release PR on `main`, and merging that publishes `main`. After each push to `main` that carries a commit `canary` lacks, the workflow opens a PR that merges `main` back into `canary`, so `canary` carries every release commit and hotfix before the next promote.
 
 | Branch | Purpose |
 |---|---|
@@ -182,7 +182,7 @@ Every PR you open targets `canary`, unless a maintainer asks for a hotfix. Mergi
 
 A hotfix branches from `main` as `hotfix/<short-kebab>` and is titled and given a fragment like any other PR. `main` takes merge commits only, so `release-plz` reads the hotfix's own commits rather than its title: write each of them as a Conventional Commits line too. Its merge into `main` opens the release PR for the next patch, which holds only what `main` has, and merging that publishes the fix. The PR back into `canary` then brings the fix to `canary`.
 
-Both PRs between the branches land as merge commits, since a squash would leave one branch's commits out of the other's history, and the next promote refuses while `main` has a commit `canary` lacks. `main`'s ruleset allows merge commits only. The PR back into `canary` has auto-merge on with a merge commit, so approving it is enough; the merge it performs starts no workflow, so `canary`'s CI next runs on the PR after it. The promote-to-main PR is merged by hand, because its merge has to start the release PR.
+Both PRs between the branches land as merge commits, since a squash would leave one branch's commits out of the other's history, and the next promote refuses while `main` has a commit `canary` lacks. `main`'s ruleset allows merge commits only. The PR back into `canary` comes from `main-into-canary`, a copy of `main` the workflow creates afresh whenever `main` moves, since merging a PR deletes its head branch. It has auto-merge on with a merge commit, so approving it is enough; the merge it performs starts no workflow, so `canary`'s CI next runs on the PR after it. The promote-to-main PR is merged by hand, because its merge has to start the release PR.
 
 ## Changelog entries
 

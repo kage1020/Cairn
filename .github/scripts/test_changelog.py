@@ -321,9 +321,9 @@ class PrTest(Case):
                                                           + "## 2026.10.0"))
         self.repo.write("changelog.d/x.breaking.md", GOOD)
         self.assertPasses(self.repo.pr("chore: merge main into canary after v2026.11.0",
-                                       head="main", author="github-actions[bot]"))
+                                       head="main-into-canary", author="github-actions[bot]"))
         self.assertRefused(self.repo.pr("chore: merge main into canary after v2026.11.0",
-                                        head="main"), "assembled by")
+                                        head="main-into-canary"), "assembled by")
 
     def test_the_pr_that_introduces_the_directory_may_move_entries(self) -> None:
         self.repo.git("checkout", "-q", "canary")
