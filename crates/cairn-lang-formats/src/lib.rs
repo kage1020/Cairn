@@ -48,7 +48,7 @@ pub use data_version::{
 };
 pub use import::{
     DecodeFileError, DecodedStructure, ImportError, ImportFormat, ImportStamp, LossKind, RawImport,
-    SavedVersion, SemanticLoss, StampFit, UnshippedVersion, decode_structure,
+    RenamedBlock, SavedVersion, SemanticLoss, StampFit, UnshippedVersion, decode_structure,
     decode_structure_file, import_raw,
 };
 pub use java_structure::{

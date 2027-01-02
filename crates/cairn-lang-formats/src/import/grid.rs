@@ -8,6 +8,7 @@ use cairn_lang_core::transliterate::{BlockGrid, GridEntry};
 use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
+use super::{ImportStamp, RenamedBlock};
 use crate::bedrock_structure::BedrockVolume;
 use crate::registry::{NoCanonicalSpelling, PackView, StateValue, VersionStates};
 use crate::unspelled::{derived_connections, same_reason};
@@ -16,19 +17,63 @@ use crate::volume::{BlockVolume, StoredBlockEntity};
 /// The Bedrock ids the second layer holds where a block stands in water.
 const WATER_IDS: [&str; 2] = ["minecraft:water", "minecraft:flowing_water"];
 
-/// A Java volume as a grid: every state as the file stores it, with `view`'s default for each
-/// connection state alone, so an import leaves no other out for being at its default.
-pub(super) fn java_grid(volume: &BlockVolume, view: &PackView<'_>) -> BlockGrid {
+/// A Java volume as a grid: every state as the file stores it, respelled as `stamp`'s target has
+/// it, which `renamed` records, with that target's default for each connection state alone, so an
+/// import leaves no other out for being at its default.
+pub(super) fn java_grid(
+    volume: &BlockVolume,
+    stamp: &ImportStamp,
+    renamed: &mut Vec<RenamedBlock>,
+) -> BlockGrid {
+    let view = stamp.registry();
+    let mut cells = vec![0; volume.palette().len()];
+    for slot in volume.voxels() {
+        cells[usize::from(slot.0)] += 1;
+    }
     let palette = volume
         .palette()
         .iter()
-        .map(|state| GridEntry {
-            defaults: connection_defaults(&state.id, view),
-            ..GridEntry::exact(state.clone())
+        .zip(cells)
+        .map(|(state, cells)| {
+            let state = respelled(state, cells, stamp, renamed);
+            GridEntry {
+                defaults: connection_defaults(&state.id, &view),
+                ..GridEntry::exact(state)
+            }
         })
         .collect();
     BlockGrid::new(volume.dims(), palette, volume.voxels().to_vec())
         .expect("a block volume's voxels fill its extents and index its palette")
+}
+
+/// `state`, which `cells` cells of the file hold, as `stamp`'s target spells it, with each
+/// respelling that took it there recorded in `renamed`.
+fn respelled(
+    state: &BlockState,
+    cells: usize,
+    stamp: &ImportStamp,
+    renamed: &mut Vec<RenamedBlock>,
+) -> BlockState {
+    let mut spelled = state.clone();
+    for step in stamp.renames(state) {
+        let same = |known: &&mut RenamedBlock| {
+            known.id == spelled.id
+                && known.becomes == step.state.id
+                && known.mc_version == step.mc_version
+        };
+        if let Some(known) = renamed.iter_mut().find(same) {
+            known.cells += cells;
+        } else if cells > 0 {
+            renamed.push(RenamedBlock {
+                id: spelled.id,
+                becomes: step.state.id.clone(),
+                mc_version: step.mc_version.to_owned(),
+                cells,
+            });
+        }
+        spelled = step.state;
+    }
+    spelled
 }
 
 /// The value `view`'s target builds for each connection state an entry of the block `id` leaves out.

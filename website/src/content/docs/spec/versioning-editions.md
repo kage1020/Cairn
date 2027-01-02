@@ -337,6 +337,28 @@ out a property of its block, and a block that takes a property and has no defaul
 version. A connection or conductor row whose default for a block is not the value the block's
 default state holds is refused too.
 
+The Java pack carries a `renames` component too: each block, or state of a block, an older release
+saved otherwise, with the spelling the game's data fixer gives it on loading and the `DataVersion`
+that spelling came in. `cairn import` and `cairn diff-blocks` read an older file by it ([Ecosystem
+Interop §12.4](/spec/ecosystem-interop/#124-import-stamping-and-pitfalls)). It is written by hand
+from the fixer, run on every state of every block of each release since 1.13. A row names its blocks
+by `ids` and gives either the id they all take, `becomes`, or the `states` that change, each read
+against the block as the file stores it: the values it applies at, `when`, and the id it takes,
+`becomes`, the properties it loses, `drop`, and the ones it takes, `set`:
+
+```json
+{ "mc_version": "1.20.3", "data_version": 3692, "ids": ["grass"], "becomes": "short_grass" }
+{ "mc_version": "1.17", "data_version": 2679, "ids": ["cauldron"],
+  "states": [{ "when": {"level": "0"}, "drop": ["level"] },
+             { "when": {"level": "1"}, "becomes": "water_cauldron" }] }
+```
+
+`since` is the oldest `DataVersion` whose files the rows read. The loader refuses a Bedrock pack
+that names the component, whose files carry no `DataVersion`, a component with no rows, a row that
+names no block or gives both `becomes` and `states` or neither, a row older than `since` or the row
+before it, and one whose `mc_version` is not the first release the version table lists at or after
+its `data_version`.
+
 Both packs carry a `paintings` component too: the paintings each targetable version has, each with
 its `width` and `height` in blocks, which a `painting`'s `variant=` names and hangs by ([Entities
 §8.1](/spec/entities/#hanging-entities)). It is written by hand from the game: Java's from each

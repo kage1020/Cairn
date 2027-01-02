@@ -498,13 +498,13 @@ differ from a command-line run:
 - The structure file is read from disk, as `cairn diff-blocks` reads STRUCTURE.
 
 What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, the notes on
-what it leaves out of the comparison or compares by id alone, and `E_DECOMPILE_DIFF`, which the
-document carries as `code`. An argument the command cannot read, a
-document the editor does not have open, a `structure` that names no local file, or a file the
-command cannot read as a structure file is answered with an `InvalidParams` error that says which. A
-run refused at the run level has no finding to put in the document, and no exit code to say it was
-refused, so it is answered with a `RequestFailed` error carrying the lines `cairn diff-blocks`
-writes on stderr about the refusal, a floor's ending with the note naming the stamp.
+what it leaves out of the comparison, renames or compares by id alone, and `E_DECOMPILE_DIFF`, which
+the document carries as `code`. An argument the command cannot read, a document the editor does not
+have open, a `structure` that names no local file, or a file the command cannot read as a structure
+file is answered with an `InvalidParams` error that says which. A run refused at the run level has
+no finding to put in the document, and no exit code to say it was refused, so it is answered with a
+`RequestFailed` error carrying the lines `cairn diff-blocks` writes on stderr about the refusal, a
+floor's ending with the note naming the stamp.
 
 ## 12.3 Three tiers of transliteration
 
@@ -561,33 +561,34 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   longest run is folded. A step is never negative, so a run is found from its lowest copy. The boxes
   of every run of one count and step are written under one `raw_repeat`.
 - **States.** A block is written with the states that build it again and no others. On Java that is
-  every state the file stores but the connection states the connection rules derive back from the
-  blocks beside it ([Blockstate Model §6.1](/spec/blockstate/#connections)), which `origin=imported`
-  asks them to. A connection state the file leaves out, as one of a raw block's is, is at the
-  block's default state, as the game loads it, and is written at that value where the rules would
-  derive another. On Bedrock a block is first read back as the canonical state its state map writes
-  as it ([§12.4](#124-import-stamping-and-pitfalls)), and a state at the default the target builds,
-  or one the target builds the same at any value, is left out as well, unless the line that leaves
-  it out builds another block or none. One Bedrock block can be the form of several Java blocks, and
-  such a state picks which: a redstone wall torch facing north is
-  `minecraft:redstone_torch[facing=north]`, since bare `minecraft:redstone_torch` builds a standing
-  torch. A line keeps the fewest such states that build its block again, the first in the block's
-  order among as few. Of a block with more than twelve states it would leave out, only the first
-  4096 sets in that order are tried, and past them a line keeps every one. A cell whose connection
-  states the rules would derive otherwise is written with every one of them, and the check is run
-  again until every cell agrees. A Bedrock block with no canonical state is written by its id alone,
-  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). The check compares
-  its cell without the connection states the rules derive for that line, since the line writes none
-  of the file's states. An id the target does not declare, or whose form alone the state map
-  refuses, leaves a line the target does not build, so the import is refused with the error compile
-  raises, which says why ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)).
-  Any other such line builds its block's default states, with any connection states as the rules
-  derive them. The block has no canonical state because no state of a Java block mapped onto its id
-  is written as it, nor, with none mapped, is its id alone; because the state written as it is of a
-  Java block mapped onto its id that the target does not declare, and that state spelled with the
-  block's own id is not written as it; because it stores a state as a tag other than a byte, an int
-  or a string, which no state map reads; or because the values a Java block mapped onto its id reads
-  its states from take more than 65536 combinations, past which its states are not searched.
+  every state the file stores, as the target spells it ([§12.4](#124-import-stamping-and-pitfalls)),
+  but the connection states the connection rules derive back from the blocks beside it ([Blockstate
+  Model §6.1](/spec/blockstate/#connections)), which `origin=imported` asks them to. A connection
+  state the file leaves out, as one of a raw block's is, is at the block's default state, as the
+  game loads it, and is written at that value where the rules would derive another. On Bedrock a
+  block is first read back as the canonical state its state map writes as it
+  ([§12.4](#124-import-stamping-and-pitfalls)), and a state at the default the target builds, or one
+  the target builds the same at any value, is left out as well, unless the line that leaves it out
+  builds another block or none. One Bedrock block can be the form of several Java blocks, and such a
+  state picks which: a redstone wall torch facing north is `minecraft:redstone_torch[facing=north]`,
+  since bare `minecraft:redstone_torch` builds a standing torch. A line keeps the fewest such states
+  that build its block again, the first in the block's order among as few. Of a block with more than
+  twelve states it would leave out, only the first 4096 sets in that order are tried, and past them
+  a line keeps every one. A cell whose connection states the rules would derive otherwise is written
+  with every one of them, and the check is run again until every cell agrees. A Bedrock block with
+  no canonical state is written by its id alone, and `W_SEMANTIC_LOSS` says why
+  ([§12.4](#124-import-stamping-and-pitfalls)). The check compares its cell without the connection
+  states the rules derive for that line, since the line writes none of the file's states. An id the
+  target does not declare, or whose form alone the state map refuses, leaves a line the target does
+  not build, so the import is refused with the error compile raises, which says why
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any other such line
+  builds its block's default states, with any connection states as the rules derive them. The block
+  has no canonical state because no state of a Java block mapped onto its id is written as it, nor,
+  with none mapped, is its id alone; because the state written as it is of a Java block mapped onto
+  its id that the target does not declare, and that state spelled with the block's own id is not
+  written as it; because it stores a state as a tag other than a byte, an int or a string, which no
+  state map reads; or because the values a Java block mapped onto its id reads its states from take
+  more than 65536 combinations, past which its states are not searched.
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
   along `x` and `z`. A chunk that holds no block other than `minecraft:air` and
@@ -627,10 +628,8 @@ the build ships, chosen by what the file says it was saved at:
   canonical state for every block of the file, or, when none has, the oldest that has one for the
   most of them.
 - A file saved between two shipped targets is stamped with the nearest after it. The game loads a
-  file an older release saved, renaming what it has renamed since, so the later target reads the
-  file as the game would. A block the file spells as that release no longer does is refused
-  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)), and saving the file in
-  that release renames it.
+  file an older release saved, renaming what it has renamed since, and the import does the same, so
+  the later target reads the file as the game would.
 - A file saved before every shipped target is stamped with the earliest, on the same terms.
 - A file saved after every shipped target is refused, exit 1, since no target this build ships can
   check its blocks; the refusal names the newest.
@@ -641,6 +640,26 @@ is that target's. A `.mcstructure` does when every entry of its palette carries 
 version and the target is the release that version is numbered after, as 1.21.60 is for
 `1.21.60.33`. One stamped with a later target that shares the block version may come from any release
 between the two, and the game renames an entry that carries an older version.
+
+A Java file saved at 1.13 or later is read as the game reads it: a block whose spelling a release
+after the file's changed, up to the target's, is written with the new one: its id, its states or
+both. A file saved at 1.20.2 and stamped 1.20.4 stores `minecraft:grass`, which 1.20.3 renamed, and
+the import writes `minecraft:short_grass`; one saved at 1.15.2 stores a wall's `north=true`, which
+1.16 gives as `north=low`. The registry pack's `renames` hold each change with the `DataVersion` the
+game makes it at ([Versioning and Editions
+§10.3](/spec/versioning-editions/#103-backend--data-tables)). `cairn import` and `cairn diff-blocks`
+print one note for each, with how many cells it covers:
+
+```
+note: 57 cells of `minecraft:grass` are written `minecraft:short_grass`, as java 1.20.3 renamed it
+note: 4 cells of `minecraft:cobblestone_wall` are written with the states java 1.16 gives it
+```
+
+A block no row covers keeps the id and states the file stores, and is refused where the target does
+not declare them ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)): a block
+of a `.mcstructure`, a block of a file saved before 1.13, whose ids can name another block since,
+and a state only a snapshot saved. Opening the file in the target's release and saving it there
+renames those.
 
 The header names the saved version as the file has it, `DataVersion 3955 (1.21.1)` with its release
 when the build knows it, or a Bedrock block version as its four bytes, `block version 1.21.60.33`,

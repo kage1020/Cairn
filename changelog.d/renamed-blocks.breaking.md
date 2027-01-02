@@ -1,0 +1,1 @@
+- *(formats)* `import::DecodedStructure` has a new field `renamed`, each `RenamedBlock` the stamped target spells otherwise than the file, and is now `#[non_exhaustive]`, so a struct literal of it no longer compiles and a pattern naming its fields needs `..`: take one from `decode_structure`.

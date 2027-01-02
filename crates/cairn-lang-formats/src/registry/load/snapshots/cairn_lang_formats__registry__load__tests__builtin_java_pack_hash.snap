@@ -2,4 +2,4 @@
 source: crates/cairn-lang-formats/src/registry/load/tests.rs
 expression: pack.bytes_hash().as_str()
 ---
-sha256:4812d509567ec00ca4b52d8609031c14235b5a6b1e58724b0a8b8c2ef7391b8d
+sha256:8b25764bb3bbc9bf9e85d5c16060c6f9f94e90e8e7bc60fb4228502819bfa4a6

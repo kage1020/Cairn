@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::common::{
     Run, assert_stream, cairn_argv, compile, example_in_tempdir, json_stream, reported,
-    write_source,
+    with_data_version, write_source,
 };
 
 /// `cairn diff-blocks` with `args`.
@@ -702,6 +702,25 @@ fn a_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
     );
     let json = diff_blocks(&[&artifact, &src, Path::new("--format"), Path::new("json")]);
     assert_eq!((json.code, json.stderr.as_str()), (Some(1), note.as_str()));
+}
+
+#[test]
+fn a_block_an_older_release_spelled_otherwise_is_noted_as_compared_by_its_new_name() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "link.crn",
+        "theme t:\n  slot b -> @chain\n\nstruct link size=1x1\n  floor mat_slot=b\n",
+    );
+    let artifact = compiled(tmp.path(), &src, "java", "1.21.4", "link.nbt");
+    fs::write(&artifact, with_data_version(&artifact, 4440)).expect("the structure writes");
+    let note = format!(
+        "note: `{}` is compared as `cairn import` writes it: 1 cell of `minecraft:chain` is \
+         written `minecraft:iron_chain`, as java 1.21.9 renamed it\n",
+        artifact.display()
+    );
+    let run = diff_blocks(&[&artifact, &src]);
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), note.as_str()));
 }
 
 #[test]
