@@ -18,7 +18,7 @@ fn examples_dir() -> PathBuf {
 }
 
 /// How many `.crn` files `examples/` ships, so a sweep that finds fewer fails.
-const SHIPPED_EXAMPLES: usize = 30;
+const SHIPPED_EXAMPLES: usize = 31;
 
 /// Every `.crn` under `examples/`, sorted.
 fn crn_files() -> Vec<PathBuf> {

@@ -236,8 +236,9 @@ slope inward toward a centre ridge.
 
 `level y=N` groups members and places each of them `N` voxels above the struct's base plane. The
 `level` line itself lowers to no blocks; every member under it lowers as if written in the body with
-`N` added to its vertical coordinate. A `level` does not group a `circuit` line, whose reservation
-spans the whole scope: one under a `level` is `E_MISPLACED_MEMBER`
+`N` added to its vertical coordinate. Written `at=X,Y,Z size=WxH` in place of `y=`, it stands them
+on [a footprint of their own](#a-level-on-its-own-footprint). A `level` does not group a `circuit`
+line, whose reservation spans the whole scope: one under a `level` is `E_MISPLACED_MEMBER`
 ([Redstone §14.5](/spec/redstone/#145-place-and-route)).
 
 The volume a struct lowers into is derived, never written:
@@ -247,6 +248,11 @@ Dims.x = size.W + 2 × overhang
 Dims.z = size.H + 2 × overhang
 Dims.y = void + max(1 + wall_top + roof_extra, built)
 ```
+
+Each `level` on a footprint of its own derives the three by its own members, in rows over the
+struct's base plane, and so do the struct's other members on its `size=`. `Dims.y` is the largest of
+them, and `overhang` how far the roof that reaches furthest past the struct's `size=` does, on every
+side alike.
 
 Each term counts only the members that will paint:
 
@@ -272,12 +278,15 @@ Each term counts only the members that will paint:
   otherwise.
 
 **A cell no member builds in holds air**, which placing the file writes into the world, so a room is
-cleared of whatever stood there. The ring `overhang` adds round the footprint is the exception on the
-base plane's row: a cell of it that no member builds in, neither a block nor an entity, holds
+cleared of whatever stood there. The ring `overhang` adds round the footprint is the exception on
+the base plane's row: a cell of it that no member builds in, neither a block nor an entity, holds
 `minecraft:structure_void` and stays as the world has it. So a build whose floor is level with the
-ground digs no trench round itself, and keeps the path that leads to its door. The ring's rows above
-hold air, and so do the layers under the base plane, where the circuit counts on it
-([Redstone §14.5](/spec/redstone/#145-place-and-route)).
+ground digs no trench round itself, and keeps the path that leads to its door. In a struct with a
+`level` on a footprint of its own, so does a cell outside every footprint based on that row, such as
+the corner an L-shaped house leaves. There the struct's `size=` is such a footprint when a `floor`
+or `walls` stands in the body or under `level y=0`. The rows above hold air, and so do the layers
+under the base plane, where the circuit counts on it ([Redstone
+§14.5](/spec/redstone/#145-place-and-route)).
 
 Members inside a `level` count in each, at their offset: `walls height=3` written directly gives
 `Dims.y = 4`, and the same walls under `level y=5` give `Dims.y = 9` (`1 + 5 + 3`).
@@ -298,11 +307,12 @@ it in every cell of that row but these:
 A `floor` these leave no cell of, such as one between the walls of a `size=2x2` struct or on the row
 of a `flat` roof, is `E_INVALID_MEMBER`.
 
-**A struct has one roof plane**, and it seats on the wall top wherever the `roof` is written. A
+**A footprint has one roof plane**, and it seats on the wall top wherever the `roof` is written. A
 `roof` in the body, or under `level y=0`, is the one that draws. In a struct with none there, the
 `roof` under the highest `level` that has one draws, as if written in the body. A `roof` under any
 other raised `level` covers a lower storey, which is reserved for a later extension: it fires
-`W_DEFERRED_MEMBER` and lowers to nothing.
+`W_DEFERRED_MEMBER` and lowers to nothing. A `level` on a footprint of its own has the `roof`
+written under it beside these, so a storey set back from the one below it, or a wing, has its own.
 
 **A member that does not paint does not size the volume.** The `overhang=` of a `roof` over a lower
 storey does not widen the footprint, and its height does not raise `Dims.y`. The same holds for
@@ -325,6 +335,72 @@ where it would sit with no walls at all.
 "Does the material resolve" is asked against the pinned target, so a block only some versions
 declare can change `Dims.y` between two `--target` values. An id the pinned target does not declare
 is `E_UNKNOWN_ID`, so no artifact ships from that shape.
+
+### A level on its own footprint
+
+`level at=X,Y,Z size=WxH` stands its members on a footprint of `W` cells along `x` and `H` along
+`z`, whose low corner is the cell `X,Y,Z` of the struct. An L-shaped house, a tower set back from
+the storey under it and a porch are each one struct that way:
+
+```
+struct house size=14x11
+  level id=main at=0,0,0 size=14x7
+    floor mat_slot=floor
+    walls mat_slot=wall height=4
+    roof  kind=gable mat_slot=roof overhang=1
+  level id=wing at=8,0,5 size=6x6
+    floor mat_slot=floor
+    walls mat_slot=wall height=3
+    roof  kind=gable mat_slot=roof overhang=1
+    door  id=side_door side=left at=center
+```
+
+Each member under it lowers as it would in a struct of that `size=` whose base plane is row `Y`. A
+`side=`, an `offset=` and an `at=` name the level's own walls, a coordinate triple counts from its
+low corner, and its `roof` spans its footprint and seats on its own wall top. The struct's other
+members, those under `level y=N` included, stand on the struct's `size=` as they do without it.
+
+The footprint lies inside the struct's `size=`, which is why the struct above writes the box round
+both. One that reaches past it is `E_INVALID_MEMBER` at the `level`, and so are `at=` beside `y=`, a
+`size=` with no `at=`, and an `at=` with no `size=` whose `X` or `Z` is above `0`; none of the
+members under such a `level` is built. `at=0,Y,0` with no `size=` is `level y=Y`.
+
+### Overlapping footprints
+
+Footprints of one struct may overlap, and where they do they open into one room. The **room** of a
+footprint over a column inside its walls is the cells from the row above its base row up to what
+covers it there: the base of the walls of a `level` that stands on it, or else the lowest cell of
+its roof, or else its highest floor above its base row, or else the floor of a `level` that stands
+on it. A `level` stands on a footprint where its base row is above that one's base row and no higher
+than the row above its wall top. A footprint whose walls and floors leave a row open below its wall
+top is covered by its floors under that row alone. Where nothing covers a column it is open to the
+sky, as a yard is, and is no room.
+
+Where a cell would be built by two footprints, or lies in the room of one:
+
+- **Walls.** A cell of a footprint's walls that lies in another's room is not built, so nothing
+  divides the two. In a yard it is built, so a keep stands in its courtyard. A cell two footprints'
+  walls share is built by the first of them: the struct's own, then each `level` in the order the
+  levels are written.
+- **Floors.** A `floor` is laid over its footprint but where a wall of any footprint is built and
+  where its own roof keeps it out.
+- **Roofs.** A cell of a roof that lies in another footprint's room, or that a wall or another
+  footprint's `floor` takes, is not built. A cell several roofs draw is built by a `flat` roof among
+  them, or else by the first. Where two climb in opposite directions there, as along the bottom of a
+  valley, it holds a full block, that of the first one's walls. A stair is written in the shape the
+  game turns it to beside its neighbours, such as the inner corner a valley turns on. One that would
+  leave a room open in that shape gives way to the stair of the next roof that draws there, and the
+  last of them to the full block.
+- **Openings.** A `door` or `window` is cut where its wall is built.
+- **Beams.** A `beam` lies along its wall where that wall is built, and one over an opening lies
+  over the `door` or `window` of any footprint that has its id.
+- **Eave stairs.** A `stair` lies along its wall but in a cell another footprint's room, walls,
+  floors or roof take.
+
+These replace the source order [§4.8](#48-within-phase-conflicts-and-the-palette) settles such cells
+by, and none of them is a `W_PHASE_CONFLICT`. A `door` or `window` any cell of which lies where its
+wall is not built, and `walls`, a `roof`, a `beam` or an eave `stair` no cell of which is built, are
+`E_INVALID_MEMBER`.
 
 ## 4.8 Within-phase conflicts and the palette
 

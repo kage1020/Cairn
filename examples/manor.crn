@@ -1,0 +1,62 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# An L-shaped manor with a tower at its corner: a building of more than one box.
+# Demonstrates: level at= size=, which gives a level a footprint, walls and a
+# roof of its own; footprints that overlap and open into one room, their roofs
+# meeting in a valley; a storey standing on another; and a porch, whose roof
+# seats on its posts.
+
+theme slate:
+  slot floor  -> @spruce_planks
+  slot wall   -> @calcite
+  slot keep   -> @stone_bricks
+  slot roof   -> @deepslate_tile_stairs
+  slot post   -> @stripped_dark_oak_log
+  slot glass  -> @glass_pane
+  slot door   -> @dark_oak_door
+  slot quilt  -> @bed.blue
+  # Dark posts at the corners that stand, and a timber ring round the windows.
+  walls[class=frame]   -> trim=@dark_oak_log
+  window[class=framed] -> frame=@stripped_dark_oak_log
+
+# The hall is the long box. A footprint is measured from the struct's low
+# corner, and everything under it from the low corner of that footprint.
+struct manor size=19x14
+  level id=hall at=4,0,0 size=15x8
+    floor  mat_slot=floor
+    walls  class=frame mat_slot=wall height=5
+    roof   kind=gable mat_slot=roof overhang=1
+    door   id=entry side=front offset=5 mat_slot=door
+    window class=framed side=back offset=3 y=2 size=2x2 sym=true mat_slot=glass
+    place  use=fireplace at=inside.back offset=7 y=1
+    place  use=table     at=6,1,3
+    place  use=chair     at=5,1,3 facing=east
+    place  use=chair     at=7,1,3 facing=west
+  # The wing reaches two rows into the hall, so neither builds a wall between.
+  level id=wing at=12,0,6 size=7x8
+    floor  mat_slot=floor
+    walls  class=frame mat_slot=wall height=4
+    roof   kind=gable mat_slot=roof overhang=1
+    window class=framed side=front offset=2 y=2 size=3x2 mat_slot=glass
+    window class=framed side=right offset=2 y=2 size=2x2 mat_slot=glass
+    bed    id=rest  at=inside.right offset=1 y=1 mat_slot=quilt
+    chest  id=trunk at=inside.left offset=5 y=1
+  # The tower stands over the hall's end, and its upper storey clear of the roof.
+  level id=tower at=0,0,1 size=6x6
+    floor  mat_slot=floor
+    walls  mat_slot=keep height=6
+    window side=front offset=1 y=3 size=1x2 mat_slot=glass
+    ladder at=inside.left offset=1 to_level=lookout
+  level id=lookout at=0,6,1 size=6x6
+    floor  mat_slot=floor
+    walls  mat_slot=keep height=5
+    roof   kind=hip mat_slot=roof overhang=1
+    window side=front offset=2 y=2 size=2x2 mat_slot=glass
+    window side=back  offset=2 y=2 size=2x2 mat_slot=glass
+    window side=left  offset=2 y=2 size=2x2 mat_slot=glass
+  # In the corner between them, and with no walls its roof seats on the posts.
+  level id=porch at=6,0,8 size=6x2
+    floor  mat_slot=floor
+    column mat_slot=post at=0,1,1 height=3 repeat=2 step=5,0,0
+    roof   kind=shed slope_to=back mat_slot=roof

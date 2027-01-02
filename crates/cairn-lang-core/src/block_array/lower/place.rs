@@ -10,8 +10,9 @@ use crate::intent::{DefIr, Member, MemberRole};
 use crate::block_array::Bbox;
 use crate::block_array::args::diag_invalid_member;
 use crate::block_array::geometry::Declared;
+use crate::block_array::geometry::Plot;
 use crate::block_array::joins::{Compass, Face};
-use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
+use crate::block_array::openings::WallSide;
 use crate::block_array::roof::inward_compass;
 
 use super::canvas::{MemberCanvas, ScopePalette};
@@ -365,15 +366,11 @@ impl<'a> Placing<'a> {
             "rows up from 0, the base row of the struct or of the def's `level`",
         )?;
         let (w, d) = self.footprint;
-        let length = wall_length(side, ctx.interior_w, ctx.interior_h);
-        let across = wall_length(
-            match side {
-                WallSide::Front | WallSide::Back => WallSide::Left,
-                WallSide::Left | WallSide::Right => WallSide::Front,
-            },
-            ctx.interior_w,
-            ctx.interior_h,
-        );
+        let length = ctx.footprint.wall_length(side);
+        let across = ctx.footprint.wall_length(match side {
+            WallSide::Front | WallSide::Back => WallSide::Left,
+            WallSide::Left | WallSide::Right => WallSide::Front,
+        });
         let last = u64::from(offset) + u64::from(w) - 1;
         if offset == 0 || last + 2 > u64::from(length) || d.saturating_add(2) > across {
             let wall = side_name(side);
@@ -410,16 +407,10 @@ impl<'a> Placing<'a> {
         let (dx, dz) = side.outward_normal();
         let mut low: Option<Cell> = None;
         for u in offset..=last {
-            let (wall_x, _, wall_z) = wall_local_to_grid(
-                side,
-                u,
-                0,
-                ctx.overhang,
-                ctx.interior_w,
-                ctx.interior_h,
-                ctx.dims,
-            )
-            .expect("the column lies on the wall");
+            let (wall_x, wall_z) = ctx
+                .footprint
+                .wall_column(side, u)
+                .expect("the column lies on the wall");
             // The back row, one cell in, and the row `d` cells in from the wall.
             for depth in [1, d] {
                 let step = i64::from(depth);
@@ -467,18 +458,23 @@ impl<'a> Placing<'a> {
         };
         let turn = Turn::toward(toward);
         let (across, deep) = turn.footprint(self.footprint);
-        let (width, depth) = (ctx.interior_w, ctx.interior_h);
+        let Plot {
+            low: (low_x, low_z),
+            w: width,
+            h: depth,
+        } = ctx.footprint;
         let reach = |at: u64, extent: u32| at.saturating_add(u64::from(extent));
         if reach(x, across) > u64::from(width) || reach(z, deep) > u64::from(depth) {
+            let owner = ctx.footed();
             return Err(Box::new(diag_invalid_member(
                 member,
                 format!(
                     "def `{}` takes {across}x{deep} cells as it faces, so at `at={x},{y},{z}` it \
-                     reaches past the struct's `size={width}x{depth}` footprint",
+                     reaches past the {owner}'s `size={width}x{depth}` footprint",
                     self.def.name,
                 ),
                 vec![format!(
-                    "the low corner of its footprint lies at `at=`, and the struct's `x` runs \
+                    "the low corner of its footprint lies at `at=`, and the {owner}'s `x` runs \
                      from 0 to {} and its `z` from 0 to {}",
                     width.saturating_sub(1),
                     depth.saturating_sub(1),
@@ -487,11 +483,7 @@ impl<'a> Placing<'a> {
         }
         let grid = |v: u64, by: u32| u32::try_from(v).unwrap_or(u32::MAX).saturating_add(by);
         Ok(Stand {
-            low: (
-                grid(x, ctx.overhang),
-                grid(y, self.y_offset),
-                grid(z, ctx.overhang),
-            ),
+            low: (grid(x, low_x), grid(y, self.y_offset), grid(z, low_z)),
             turn,
             host_face: None,
         })

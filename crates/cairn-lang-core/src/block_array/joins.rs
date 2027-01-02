@@ -121,6 +121,9 @@ pub enum Compass {
 }
 
 impl Compass {
+    /// The four of them, clockwise from north.
+    pub(super) const ALL: [Self; 4] = [Self::North, Self::East, Self::South, Self::West];
+
     /// The compass word, as a `facing` state names it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -159,6 +162,12 @@ impl Compass {
             Self::South => Self::East,
             Self::East => Self::North,
         }
+    }
+
+    /// The way straight behind this one.
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        self.counter_clockwise().counter_clockwise()
     }
 }
 

@@ -352,6 +352,43 @@ fn a_member_under_a_level_is_addressed_through_it() {
 }
 
 #[test]
+fn a_level_counts_by_its_row_then_by_its_corner() {
+    let src = "struct s size=12x9\n  \
+               level y=4\n  \
+               level at=6,0,2 size=6x5\n  \
+               level at=0,5,0 size=4x4\n  \
+               level at=0,0,2 size=6x5\n";
+    assert_eq!(
+        addresses(src),
+        pairs(&[
+            ("level y=4", "level[2]"),
+            ("level at=6,0,2 size=6x5", "level[1]"),
+            ("level at=0,5,0 size=4x4", "level[3]"),
+            ("level at=0,0,2 size=6x5", "level[0]"),
+        ]),
+    );
+}
+
+#[test]
+fn an_anchor_under_a_footprinted_level_is_measured_along_the_level_s_own_wall() {
+    // `center` is column 2 of the level's 5-wide front, and column 6 of the struct's 12-wide one.
+    let src = "struct s size=12x9\n  \
+               level at=3,0,2 size=5x4\n    \
+               door side=front at=center\n    \
+               door side=front offset=3\n    \
+               door side=front offset=1\n";
+    assert_eq!(
+        addresses(src),
+        pairs(&[
+            ("level at=3,0,2 size=5x4", "level[0]"),
+            ("door side=front at=center", "level[0].door@front[1]"),
+            ("door side=front offset=3", "level[0].door@front[2]"),
+            ("door side=front offset=1", "level[0].door@front[0]"),
+        ]),
+    );
+}
+
+#[test]
 fn the_wall_a_line_names_is_its_side_as_written() {
     let src = "struct s size=9x7\n  \
                lever at=inside.front offset=2 y=1\n  \

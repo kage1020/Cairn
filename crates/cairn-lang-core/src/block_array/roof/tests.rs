@@ -59,7 +59,7 @@ fn cottage_layer_zero_uses_low_and_high_slope_faces() {
     for v in &layer0_low {
         assert_eq!(v.face, StairFace::LowSlope);
     }
-    let state = gable_stair_state(Axis::X, StairFace::LowSlope);
+    let state = gable_block(Axis::X, StairFace::LowSlope).state(STAIR_BASE_ID);
     assert_eq!(state.id, "minecraft:spruce_stairs");
     assert_eq!(state.properties.get("facing").unwrap(), "south");
     assert_eq!(state.properties.get("half").unwrap(), "bottom");
@@ -73,7 +73,8 @@ fn cottage_layer_zero_uses_low_and_high_slope_faces() {
         assert_eq!(v.face, StairFace::HighSlope);
     }
     assert_eq!(
-        gable_stair_state(Axis::X, StairFace::HighSlope)
+        gable_block(Axis::X, StairFace::HighSlope)
+            .state(STAIR_BASE_ID)
             .properties
             .get("facing")
             .unwrap(),
@@ -120,7 +121,8 @@ fn z_axis_ridge_picks_east_west_facing() {
     let low = voxels.iter().find(|v| v.pos == (0, 5, 0)).expect("(0,5,0)");
     assert_eq!(low.face, StairFace::LowSlope);
     assert_eq!(
-        gable_stair_state(Axis::Z, StairFace::LowSlope)
+        gable_block(Axis::Z, StairFace::LowSlope)
+            .state(STAIR_BASE_ID)
             .properties
             .get("facing")
             .unwrap(),
@@ -129,7 +131,8 @@ fn z_axis_ridge_picks_east_west_facing() {
     let high = voxels.iter().find(|v| v.pos == (6, 5, 0)).expect("(6,5,0)");
     assert_eq!(high.face, StairFace::HighSlope);
     assert_eq!(
-        gable_stair_state(Axis::Z, StairFace::HighSlope)
+        gable_block(Axis::Z, StairFace::HighSlope)
+            .state(STAIR_BASE_ID)
             .properties
             .get("facing")
             .unwrap(),
@@ -199,7 +202,7 @@ fn a_shed_is_one_stair_facing_its_high_side() {
         WallSide::Left,
         WallSide::Right,
     ]
-    .map(|side| facing_half_shape(&shed_stair_state(side)));
+    .map(|side| facing_half_shape(&shed_block(side).state(STAIR_BASE_ID)));
     assert_eq!(
         states,
         ["south", "north", "west", "east"].map(|facing| format!("{facing} bottom straight")),
@@ -300,7 +303,7 @@ fn hip_stairs_face_the_ridge_and_turn_at_the_corners() {
         HipFace::CornerSouthWest,
         HipFace::CornerSouthEast,
     ]
-    .map(|face| facing_half_shape(&hip_stair_state(face)));
+    .map(|face| facing_half_shape(&hip_block(face).state(STAIR_BASE_ID)));
     assert_eq!(
         states,
         [
@@ -371,7 +374,7 @@ fn only_the_kinds_that_attach_states_require_a_stair() {
 
 #[test]
 fn flat_block_state_is_spruce_planks() {
-    let bs = flat_block_state();
+    let bs = RoofBlock::Full.state(RoofKind::Flat.base_block_id());
     assert_eq!(bs.id, FLAT_BASE_ID);
     assert!(bs.properties.is_empty());
 }

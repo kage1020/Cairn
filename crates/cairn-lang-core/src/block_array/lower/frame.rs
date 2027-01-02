@@ -4,7 +4,7 @@
 use crate::block_array::BlockState;
 
 use super::canvas::{Canvas, LazySlot, ScopePalette};
-use super::members::StructCtx;
+use super::members::{Contexts, StructCtx};
 use super::opened_wall::{Masonry, OpenedWall};
 
 /// One rectangle an opening cut, in the columns and rows of its wall.
@@ -64,7 +64,7 @@ impl Frame {
 pub(super) fn lay_frames(
     frames: Vec<Frame>,
     masonry: &Masonry,
-    ctx: &StructCtx<'_>,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
 ) {
@@ -72,6 +72,7 @@ pub(super) fn lay_frames(
     let rings: Vec<Vec<_>> = frames
         .iter()
         .map(|frame| {
+            let ctx = contexts.of(frame.member);
             let of_wall = |cut: &Cut, cell| {
                 canvas
                     .owner_at(cell)

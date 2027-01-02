@@ -111,6 +111,31 @@ impl Member {
         }
     }
 
+    /// The base row a `level` gives its members: the `y` of its `at=x,y,z`, or its `y=` with no
+    /// `at=` on the line; `None` when neither reads.
+    #[must_use]
+    pub fn level_row(&self) -> Option<u32> {
+        match self.written("at").map(|at| &at.value.kind) {
+            Some(ValueKind::Coord { y, .. }) => u32::try_from(*y).ok(),
+            Some(_) => None,
+            None => self.nonneg_u32("y"),
+        }
+    }
+
+    /// The argument that places a `level`, as the line writes it: `at=3,4,0`, or with no `at=`
+    /// `y=4`.
+    #[must_use]
+    pub fn level_placing(&self) -> String {
+        let key = if self.written("at").is_some() {
+            "at"
+        } else {
+            "y"
+        };
+        self.written(key).map_or_else(String::new, |written| {
+            format!("{key}={}", written.value.spelling())
+        })
+    }
+
     /// Read `key=` as a bare identifier, or `None`.
     #[must_use]
     pub fn ident_value(&self, key: &str) -> Option<&str> {

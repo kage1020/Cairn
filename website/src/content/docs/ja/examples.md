@@ -3,7 +3,7 @@ title: "サンプル"
 description: 実際の .crn ファイル集。家具まで置いた建築から、言語の一部分だけを見せる小さなファイルまで。
 ---
 
-どのファイルも [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples) にあります。最初のグループは、家具まで置いた、中を歩ける建築です。残りは言語の一部分だけを見せるよう、あえて最小限の内容にしています。[まずはここから](#まずはここから)の 4 つは、[チュートリアル](/ja/tutorial/)で順番に解説しています。
+どのファイルも [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples) にあります。最初のグループは、家具まで置いた、中を歩ける建築です。残りは言語の一部分だけを見せるよう、あえて最小限の内容にしています。[まずはここから](#まずはここから)の 5 つと `manor.crn` は、[チュートリアル](/ja/tutorial/)で順番に解説しています。
 
 > どのファイルも、現在のコンパイラでコンパイルできます。`logic` を持つファイルは、床下に回路が組み上がります。
 
@@ -12,6 +12,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | ファイル | 内容 |
 |---|---|
 | [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | 石の土台に載った木組みの家と寄棟屋根。テーマのセレクタ行で角の柱と開口の枠を作り、`stair` の帯で土台の周りに段を巡らせ、家具ライブラリの暖炉を置く。煙突は本体に置いた `def` なので屋根のあとに積まれ、屋根を貫く。 |
+| [`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) | 箱 1 つに収まらない屋敷。広間、翼、角の塔を、それぞれ `at=` と `size=` で敷地と壁と屋根を持つ `level` として書く。重なるところは 1 つの部屋につながり、屋根は谷で出会う。塔の上の階は広間の屋根より上に立ち、玄関ポーチの屋根は 2 本の柱に載る。 |
 | [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | `level` で重ねた 3 層。石の 2 層と木の見張り台のそれぞれに `floor` で床を張り、ガラスを入れない細い窓と開口を開け、`to_level=` で見張り台を指した `ladder` が途中の床を抜けて登る。 |
 | [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | 両端にドアがあり、それぞれの内側の小卓の下にレバーのある広間。`xor` で 2 つのレバーを切り替えスイッチにするので、どちらを倒しても床のランプが切り替わる。`column` の柱と、ファイル内の `def` を長椅子と卓として置く `place`。 |
 | [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | 屋根のない、壁で囲んだ庭。`arch` の門、`def` の水盤、`fill` の木と生け垣。ランプは空の明るさで点く。`not` で日照センサーの信号を夜の信号に変え、`or` で門の脇の腰掛けの下のレバーから昼間も点けられるようにする。 |

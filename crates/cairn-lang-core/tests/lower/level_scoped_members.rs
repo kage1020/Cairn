@@ -206,8 +206,8 @@ fn an_attic_floor_stops_at_the_slopes_of_the_roof_and_at_the_walls_carried_up_to
 #[test]
 fn a_roof_over_a_lower_storey_says_which_roof_is_built() {
     let low = "\n  level id=low y=1\n    roof kind=gable mat_slot=roof\n";
-    let lay_it = "a second roof, over a lower storey, is reserved for a later extension, so remove \
-                  this one or lay it with a `fill`";
+    let give_it_walls = "remove this one, lay it with a `fill`, or give its storey a footprint of \
+                         its own with `level at=x,y,z size=WxH`";
     for (higher, built) in [
         ("  roof kind=flat mat_slot=roof\n", "the `roof` in the body"),
         (
@@ -222,7 +222,8 @@ fn a_roof_over_a_lower_storey_says_which_roof_is_built() {
             .map(|d| (d.primary.as_str(), notes(d)))
             .collect();
         let note = format!(
-            "a struct's `roof` seats on its tallest walls, and this one has {built}; {lay_it}"
+            "a `roof` seats on the tallest walls of its footprint, and this one has {built}; \
+             {give_it_walls}"
         );
         assert_eq!(found, [(LOWER_ROOF, vec![note.as_str()])]);
     }

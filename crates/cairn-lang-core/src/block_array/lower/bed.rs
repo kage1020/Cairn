@@ -189,14 +189,11 @@ enum Region {
 impl Region {
     /// Whether `cell` lies in this region of the struct.
     fn holds(self, (x, y, z): Cell, ctx: &StructCtx<'_>) -> bool {
-        let within = |at: u32, inset: u32, width: u32| {
-            at >= ctx.overhang + inset && at + inset < ctx.overhang + width
-        };
-        let footprint = within(x, 0, ctx.interior_w) && within(z, 0, ctx.interior_h);
+        let footprint = ctx.footprint;
         match self {
-            Self::Footprint => footprint,
-            Self::Interior => within(x, 1, ctx.interior_w) && within(z, 1, ctx.interior_h),
-            Self::Exterior => !footprint && ctx.dims.index(x, y, z).is_some(),
+            Self::Footprint => footprint.holds((x, z), 0),
+            Self::Interior => footprint.holds((x, z), 1),
+            Self::Exterior => !footprint.holds((x, z), 0) && ctx.dims.index(x, y, z).is_some(),
         }
     }
 

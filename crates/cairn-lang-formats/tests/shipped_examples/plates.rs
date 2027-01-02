@@ -47,8 +47,8 @@ fn every_plate_a_shipped_example_places_stands_on_something_with_room_above_it()
     }
     // Guard: a sweep that found no plate would pass as well.
     assert_eq!(
-        plates, 18,
-        "redstone-door and crossbar each place two and vault one, and bungalow, farmhouse and the \
-         two houses of farmstead each stand a table under one, on both editions"
+        plates, 20,
+        "redstone-door and crossbar each place two and vault one, and bungalow, farmhouse, \
+         manor and the two houses of farmstead each stand a table under one, on both editions"
     );
 }

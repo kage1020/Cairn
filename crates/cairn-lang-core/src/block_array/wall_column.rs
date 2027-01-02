@@ -1,7 +1,10 @@
 //! The rows a struct's `walls` members hold: `walls height=H` under `level y=N` fills
 //! `N + 1 ..= N + H`, and courses that touch merge into one.
 
+use std::collections::HashMap;
 use std::fmt;
+
+use crate::intent::Member;
 
 /// The rows a struct's walls occupy, as sorted inclusive spans with no two touching.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,6 +39,11 @@ impl WallColumn {
         self.spans.is_empty()
     }
 
+    /// The lowest row the column holds, or `None` when it holds none.
+    pub(super) fn lowest(&self) -> Option<u32> {
+        self.spans.first().map(|&(start, _)| start)
+    }
+
     /// Whether the `height` rows from `y_start` all lie inside one course, not merely the union.
     pub(super) fn contains_rows(&self, y_start: u32, height: u32) -> bool {
         let Some(last_offset) = height.checked_sub(1) else {
@@ -59,6 +67,41 @@ impl WallColumn {
             .iter()
             .copied()
             .find(|(start, end)| *start <= y && y <= *end)
+    }
+}
+
+/// The rows the walls of each section of one body occupy.
+#[derive(Debug, Clone, Default)]
+pub(super) struct SectionWalls {
+    /// Those on the body's own footprint.
+    body: WallColumn,
+    /// Those of each `level` that writes a footprint, by the span start of its line.
+    levels: HashMap<usize, WallColumn>,
+}
+
+impl SectionWalls {
+    /// The walls `columns` hold, each under the `level` that writes its footprint, `None` for the
+    /// body's own.
+    pub(super) fn of<'a>(
+        columns: impl IntoIterator<Item = (Option<&'a Member>, WallColumn)>,
+    ) -> Self {
+        let mut walls = Self::default();
+        for (level, column) in columns {
+            match level {
+                Some(level) => {
+                    walls.levels.insert(level.span.start, column);
+                }
+                None => walls.body = column,
+            }
+        }
+        walls
+    }
+
+    /// The walls a member written under `level` opens, or in the body with `None`.
+    pub(super) fn under(&self, level: Option<&Member>) -> &WallColumn {
+        level
+            .and_then(|level| self.levels.get(&level.span.start))
+            .unwrap_or(&self.body)
     }
 }
 

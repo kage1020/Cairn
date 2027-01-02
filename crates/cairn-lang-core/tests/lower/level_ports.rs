@@ -303,8 +303,8 @@ fn a_door_under_a_raised_level_is_judged_against_the_rows_above_that_level() {
 #[test]
 fn a_port_under_a_level_whose_y_does_not_read_points_at_that_level() {
     let (source, out) = front_to_front("  level y=up\n    door id=e side=front at=center");
-    let unread = "is under a `level` whose `y=` does not read, so none of its members is built \
-                  — the `E_UNSUPPORTED_NESTING` on that `level`'s members says why";
+    let unread = "is under a `level` whose line does not say where it stands, so none of its \
+                  members is built — the finding on that `level`, or on its members, says why";
     assert_eq!(
         findings(&source, &out),
         [(
@@ -411,6 +411,36 @@ fn an_opening_under_a_level_past_the_highest_row_is_refused_on_its_line_and_as_a
                     format!("`b.w` {window}{OWN_LINE}").as_str(),
                 ],
             ),
+        ],
+    );
+}
+
+#[test]
+fn a_port_inside_its_own_placement_is_told_to_open_out_of_it() {
+    let (source, out) = lowered_site(
+        "def keep size=9x9:\n  \
+         walls mat_slot=wall height=4\n  \
+         level at=3,4,3 size=3x3\n    \
+         walls mat_slot=wall height=3\n    \
+         door id=e side=front at=center\n\n\
+         def tower size=5x5:\n  \
+         level y=4\n    \
+         walls mat_slot=wall height=3\n    \
+         door id=e side=front at=center\n\n",
+        "  place id=a use=keep theme=t at=origin\n  \
+         place id=b use=tower theme=t east_of=a gap=4\n  \
+         connect a.e to b.e path=@cobblestone\n",
+    );
+    let found = findings(&source, &out);
+    let [(code, at, _, notes)] = &found[..] else {
+        panic!("{found:#?}");
+    };
+    assert_eq!((*code, *at), (DiagnosticCode::WalkwayBlocked, CONNECT));
+    assert_eq!(
+        notes,
+        &[
+            "port `a.e` stands inside its own placement `a`, which a walkway runs round; move \
+             that door/window to a wall that opens out of it"
         ],
     );
 }

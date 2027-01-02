@@ -1,6 +1,6 @@
-//! The `nesting` pass: an indented body that never reaches the build. Only a `level y=N` directly
-//! in a `struct` or `def` body, and the `raw_block` and `raw_fill` lines under a `raw_repeat`, have
-//! a reader; every other body is dropped before any block lands. A `level` inside a `level` whose
+//! The `nesting` pass: an indented body that never reaches the build. Only a `level` directly in a
+//! `struct` or `def` body, and the `raw_block` and `raw_fill` lines under a `raw_repeat`, have a
+//! reader; every other body is dropped before any block lands. A `level` inside a `level` whose
 //! body holds nothing is reported too, since it groups nothing either way.
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
@@ -83,8 +83,7 @@ fn loss(member: &Member, inside_level: bool) -> Option<Loss> {
     if inside_level {
         return Some(Loss::LevelInsideLevel);
     }
-    // The accessor `flatten_members` uses, so the two agree on the offset.
-    if member.nonneg_u32("y").is_none() {
+    if member.level_row().is_none() {
         return Some(Loss::LevelWithoutOffset);
     }
     None
@@ -115,7 +114,7 @@ fn report(
         ),
         (Loss::NotAGroupingConstruct, BodyKind::Geometry) => (
             geometry_primary(&format!("`{keyword}` does not group members"), count, subject),
-            "only `level y=N` groups members inside a `struct` or `def` body — move these out to the enclosing body, or into a `level`".to_owned(),
+            "only a `level` groups members inside a `struct` or `def` body — move these out to the enclosing body, or into a `level`".to_owned(),
         ),
         (Loss::NotRepeatable, _) => (
             geometry_primary(
@@ -136,8 +135,16 @@ fn report(
             geometry_primary("a `level` inside another `level` does not group members", count, subject),
             "flatten the two levels into one, or give this level's members their own `level y=N` in the enclosing body".to_owned(),
         ),
-        (Loss::LevelWithoutOffset, _) => match member.written("y") {
-            Some(raw) => (
+        (Loss::LevelWithoutOffset, _) => match (member.written("at"), member.written("y")) {
+            (Some(raw), _) => (
+                geometry_primary(
+                    &format!("the `level`'s `at=` is {}, not a cell to place its children at", raw.value.describe()),
+                    count,
+                    subject,
+                ),
+                "write `at=x,y,z`, the low corner of the footprint its `size=` gives and the row it stands on".to_owned(),
+            ),
+            (None, Some(raw)) => (
                 geometry_primary(
                     &format!("the `level`'s `y=` is {}, not a row to place its children at", raw.value.describe()),
                     count,
@@ -145,9 +152,9 @@ fn report(
                 ),
                 "write `y=N`, where N is a non-negative integer height above the body's floor".to_owned(),
             ),
-            None => (
-                geometry_primary("`level` has no `y=` offset to place its children at", count, subject),
-                "add `y=N`, where N is a non-negative integer height above the body's floor".to_owned(),
+            (None, None) => (
+                geometry_primary("`level` has no `y=` or `at=` to place its children at", count, subject),
+                "add `y=N`, where N is a non-negative integer height above the body's floor, or `at=x,y,z size=WxH` to stand them on a footprint of their own".to_owned(),
             ),
         },
     };

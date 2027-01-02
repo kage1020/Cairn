@@ -3,7 +3,6 @@
 use crate::ast::ValueKind;
 use crate::intent::Member;
 
-use super::Dims;
 use super::args::size_value;
 
 /// Rows a door block stands, from the row it opens at.
@@ -63,7 +62,7 @@ impl WallSide {
     }
 
     /// Unit step `(dx, dz)` along the wall toward its right end as seen from outside, the way
-    /// [`wall_local_to_grid`]'s `u` grows.
+    /// an `offset=` grows.
     #[must_use]
     pub fn along(self) -> (i32, i32) {
         match self {
@@ -93,55 +92,6 @@ fn corner_wall(side: WallSide, at_offset_zero: bool) -> WallSide {
         (WallSide::Left, true) | (WallSide::Right, false) => WallSide::Back,
         (WallSide::Left, false) | (WallSide::Right, true) => WallSide::Front,
     }
-}
-
-/// Length of the wall along its `offset` axis, given the authored `size=WxH`.
-#[must_use]
-pub fn wall_length(side: WallSide, interior_w: u32, interior_h: u32) -> u32 {
-    match side {
-        WallSide::Front | WallSide::Back => interior_w,
-        WallSide::Left | WallSide::Right => interior_h,
-    }
-}
-
-/// Convert a wall-local `(u, v)` into a struct-grid `(x, y, z)`, or `None` outside the wall.
-///
-/// `u` runs from the wall's left end as seen from outside, so `sym=true` mirrors about its middle.
-#[must_use]
-pub fn wall_local_to_grid(
-    side: WallSide,
-    u: u32,
-    v: u32,
-    overhang: u32,
-    interior_w: u32,
-    interior_h: u32,
-    dims: Dims,
-) -> Option<(u32, u32, u32)> {
-    if v >= dims.y {
-        return None;
-    }
-    let (x, z) = wall_cell(side, u, interior_w, interior_h)?;
-    Some((overhang.saturating_add(x), v, overhang.saturating_add(z)))
-}
-
-/// The `(x, z)` of the wall cell `u` along `side`, measured from the low corner of the `size=`
-/// footprint, or `None` past the wall's end.
-pub(super) fn wall_cell(
-    side: WallSide,
-    u: u32,
-    interior_w: u32,
-    interior_h: u32,
-) -> Option<(u32, u32)> {
-    if u >= wall_length(side, interior_w, interior_h) {
-        return None;
-    }
-    let (last_x, last_z) = (interior_w.saturating_sub(1), interior_h.saturating_sub(1));
-    Some(match side {
-        WallSide::Front => (u, last_z),
-        WallSide::Back => (last_x - u, 0),
-        WallSide::Left => (0, u),
-        WallSide::Right => (last_x, last_z - u),
-    })
 }
 
 /// How an argument its reader cannot use was written.

@@ -1,24 +1,43 @@
 //! The rows a member's own line names, which size a body's volume where they pass its walls and its
 //! roof (`spec/compilation` "Level grouping and volume derivation").
 
+use crate::block_array::geometry::Plot;
 use crate::intent::{DefIr, Member, MemberRole};
 
 use super::cell_box::{Shape, named_top};
+use super::paint_set::Section;
 use super::place::def_top;
 use super::repeat::{Repeat, Repeats, read_series};
 use super::storey::{Storey, climbed_to};
 
-/// The body a member's cells are named in.
+/// The section of a body a member's cells are named in.
 #[derive(Clone, Copy)]
 pub(super) struct Ground<'a> {
-    /// The body's `size=`.
-    pub(super) footprint: (u32, u32),
+    /// The columns of the section the members stand in, from the low corner of the body's `size=`.
+    pub(super) footprint: Plot,
     /// The copies of each raw member a `raw_repeat` holds.
     pub(super) repeats: &'a Repeats,
     /// The file's defs, which a `place` names one of.
     pub(super) defs: &'a [DefIr],
     /// The body's `level`s, one of which a `staircase` or `ladder` climbs to.
     pub(super) storeys: &'a [Storey<'a>],
+}
+
+impl<'a> Ground<'a> {
+    /// The ground of `section`, in a body holding `repeats` and `storeys` of a file with `defs`.
+    pub(super) fn of(
+        section: &Section<'_>,
+        repeats: &'a Repeats,
+        defs: &'a [DefIr],
+        storeys: &'a [Storey<'a>],
+    ) -> Self {
+        Self {
+            footprint: section.footprint,
+            repeats,
+            defs,
+            storeys,
+        }
+    }
 }
 
 /// A member with the highest row its line names.
@@ -75,7 +94,9 @@ fn own_top(member: &Member, y_offset: u32, ground: Ground<'_>) -> Option<(u64, R
         MemberRole::Floor => return Some((0, Repeat::ONCE)),
         MemberRole::Place => return Some((def_top(member, ground.defs)?, Repeat::ONCE)),
         MemberRole::Staircase | MemberRole::Ladder => {
-            let top = climbed_to(member, y_offset, ground.storeys).ok()?.base;
+            let top = climbed_to(member, y_offset, ground.storeys, ground.footprint)
+                .ok()?
+                .base;
             return Some((u64::from(top - y_offset), Repeat::ONCE));
         }
         MemberRole::Walls | MemberRole::Roof | MemberRole::Arch | MemberRole::Other(_) => {

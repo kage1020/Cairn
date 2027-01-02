@@ -19,7 +19,7 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
     }
 }
 
-/// Keeps the body kind: `flatten_members` splices a `level`'s children into the same buckets.
+/// Keeps the body kind under a `level`, whose children are read as the body's own are.
 fn walk(members: &[Member], body: BodyKind, inside_level: bool, sink: &mut DiagnosticSink) {
     for member in members {
         // `keyword_allowlist` reports an unknown keyword.

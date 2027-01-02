@@ -30,7 +30,7 @@ fn the_shipped_set_covers_every_topic_with_generation_prompts_and_edits() {
         (Topic::Walls, 4, 1),
         (Topic::Openings, 5, 1),
         (Topic::Roofs, 4, 1),
-        (Topic::Levels, 4, 1),
+        (Topic::Levels, 7, 2),
         (Topic::Members, 4, 1),
         (Topic::Themes, 4, 1),
         (Topic::DefRepeat, 4, 1),

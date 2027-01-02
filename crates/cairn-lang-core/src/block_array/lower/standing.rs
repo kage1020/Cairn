@@ -301,20 +301,18 @@ fn read_trade(
         }
     };
     let ids: Vec<&str> = ctx
-        .villagers
-        .iter()
+        .villagers()
         .filter_map(|villager| villager.id.as_deref())
         .collect();
     let Some(offered_by) = ctx
-        .villagers
-        .iter()
+        .villagers()
         .find(|known| known.id.as_deref() == Some(villager))
     else {
         let mut notes: Vec<String> = nearest_match(villager, ids.iter().copied())
             .map(|near| did_you_mean(&format!("villager={}", shown_text(near))))
             .into_iter()
             .collect();
-        notes.push(if ctx.villagers.is_empty() {
+        notes.push(if ctx.villagers().next().is_none() {
             format!("this body places no villager: write a `villager id={villager}` line in it")
         } else if ids.is_empty() {
             format!(

@@ -132,6 +132,74 @@ impl StairShape {
     }
 }
 
+/// The block one cell of a roof holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RoofBlock {
+    /// A stair, its lower half filling the cell, that climbs toward `facing`.
+    Stair {
+        /// The side its step stands on.
+        facing: Compass,
+        shape: StairShape,
+    },
+    /// A full block.
+    Full,
+}
+
+impl RoofBlock {
+    /// The stair the game makes of one that climbs toward `facing`, `beside` telling which way a
+    /// stair on a side of it climbs: it turns an outer corner on the one ahead of it, or else an
+    /// inner one on the one behind it, unless a stair of its own row is in the way.
+    pub(super) fn stair_beside(
+        facing: Compass,
+        beside: impl Fn(Compass) -> Option<Compass>,
+    ) -> Self {
+        let left = facing.counter_clockwise();
+        let turns = |side: Compass, blocked: fn(Compass) -> Compass| {
+            let turned = beside(side)?;
+            let across = turned == left || turned == left.opposite();
+            (across && beside(blocked(turned)) != Some(facing)).then_some(turned == left)
+        };
+        let shape = match (
+            turns(facing, Compass::opposite),
+            turns(facing.opposite(), |turned| turned),
+        ) {
+            (Some(true), _) => StairShape::OuterLeft,
+            (Some(false), _) => StairShape::OuterRight,
+            (None, Some(true)) => StairShape::InnerLeft,
+            (None, Some(false)) => StairShape::InnerRight,
+            (None, None) => StairShape::Straight,
+        };
+        Self::Stair { facing, shape }
+    }
+
+    /// Whether it is a stair that climbs toward `way`.
+    pub(super) fn climbs_to(self, way: Compass) -> bool {
+        matches!(self, Self::Stair { facing, .. } if facing == way)
+    }
+
+    /// Whether it leaves no way through its cell from `side`.
+    pub(super) fn closes(self, side: Compass) -> bool {
+        let Self::Stair { facing, shape } = self else {
+            return true;
+        };
+        let left = facing.counter_clockwise();
+        match shape {
+            StairShape::InnerLeft if side == left => true,
+            StairShape::InnerRight if side == left.opposite() => true,
+            StairShape::OuterLeft | StairShape::OuterRight => false,
+            _ => side == facing,
+        }
+    }
+
+    /// Its state, built of the block `id`.
+    pub(super) fn state(self, id: &str) -> BlockState {
+        match self {
+            Self::Stair { facing, shape } => stair_state(id, facing, "bottom", shape),
+            Self::Full => BlockState::bare(id),
+        }
+    }
+}
+
 /// Which face of the gable a voxel belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StairFace {
@@ -174,16 +242,14 @@ pub fn gable_ridge_axis(roof_w: u32, roof_h: u32) -> Axis {
     if roof_w >= roof_h { Axis::X } else { Axis::Z }
 }
 
-/// The [`BlockState`] for one face of a gable roof.
-#[must_use]
-pub fn gable_stair_state(ridge_axis: Axis, face: StairFace) -> BlockState {
-    let facing = match (ridge_axis, face) {
+/// The block of one face of a gable roof.
+pub(super) fn gable_block(ridge_axis: Axis, face: StairFace) -> RoofBlock {
+    slope(match (ridge_axis, face) {
         (Axis::X, StairFace::LowSlope) => Compass::South,
         (Axis::X, StairFace::HighSlope) => Compass::North,
         (Axis::Z, StairFace::LowSlope) => Compass::East,
         (Axis::Z, StairFace::HighSlope) => Compass::West,
-    };
-    slope_state(facing, StairShape::Straight)
+    })
 }
 
 /// Every stair voxel of a gable roof over a `roof_w` × `roof_h` box, from `wall_top + 1`.
@@ -270,10 +336,9 @@ pub fn shed_slope_span(roof_w: u32, roof_h: u32, slope_to: WallSide) -> u32 {
     }
 }
 
-/// The [`BlockState`] of every stair of a shed roof.
-#[must_use]
-pub fn shed_stair_state(slope_to: WallSide) -> BlockState {
-    slope_state(shed_high_side(slope_to), StairShape::Straight)
+/// The block every cell of a shed roof holds.
+pub(super) fn shed_block(slope_to: WallSide) -> RoofBlock {
+    slope(shed_high_side(slope_to))
 }
 
 /// Every stair voxel of a shed roof whose high edge is on `slope_to`.
@@ -340,9 +405,8 @@ pub fn hip_extra_height(roof_w: u32, roof_h: u32) -> u32 {
     gable_extra_height(roof_w.min(roof_h))
 }
 
-/// Build the [`BlockState`] for one face of a hip roof.
-#[must_use]
-pub fn hip_stair_state(face: HipFace) -> BlockState {
+/// The block of one face of a hip roof.
+pub(super) fn hip_block(face: HipFace) -> RoofBlock {
     let (facing, shape) = match face {
         HipFace::SlopeNorth => (Compass::South, StairShape::Straight),
         HipFace::SlopeSouth => (Compass::North, StairShape::Straight),
@@ -353,7 +417,7 @@ pub fn hip_stair_state(face: HipFace) -> BlockState {
         HipFace::CornerSouthWest => (Compass::North, StairShape::OuterRight),
         HipFace::CornerSouthEast => (Compass::North, StairShape::OuterLeft),
     };
-    slope_state(facing, shape)
+    RoofBlock::Stair { facing, shape }
 }
 
 /// Every stair voxel of a hip roof: an inset frame per layer, except that the top layer of a roof
@@ -475,12 +539,6 @@ pub const fn flat_extra_height() -> u32 {
     1
 }
 
-/// Build the [`BlockState`] for a flat roof's deck.
-#[must_use]
-pub fn flat_block_state() -> BlockState {
-    BlockState::bare(FLAT_BASE_ID)
-}
-
 /// Every voxel of a flat roof's deck: the whole inflated box at `y = wall_top + 1`.
 #[must_use]
 pub fn flat_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<(u32, u32, u32)> {
@@ -494,10 +552,12 @@ pub fn flat_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<(u32, u32, u3
     out
 }
 
-/// The state of a sloped roof's stair: each is `half=bottom`, whose lower half fills its cell, so
-/// no course leaves a gap into the attic.
-fn slope_state(facing: Compass, shape: StairShape) -> BlockState {
-    stair_state(STAIR_BASE_ID, facing, "bottom", shape)
+/// The stair of a slope that climbs toward `facing`.
+fn slope(facing: Compass) -> RoofBlock {
+    RoofBlock::Stair {
+        facing,
+        shape: StairShape::Straight,
+    }
 }
 
 /// A stair [`BlockState`], its properties in name order as a parsed state literal's are.

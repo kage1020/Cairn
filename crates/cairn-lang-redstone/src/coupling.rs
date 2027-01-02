@@ -195,8 +195,8 @@ struct Component<'a> {
     keyword: &'a str,
     /// Its lowest cell.
     cell: Cell,
-    /// The `y=` of the `level` it stands under, 0 at the scope's top level.
-    lift: u32,
+    /// The `level` that lifts it, with its base row, or `None` on a base row of 0.
+    lift: Option<(u32, &'a Member)>,
     cells: Vec<Cell>,
     facing: Option<Face>,
     span: Span,
@@ -608,13 +608,15 @@ fn surface(array: &BlockArray, givers: &Givers<'_>, painted: &HashMap<Cell, Pain
     }
 }
 
-/// The `y=` of the `level` each member under one of `members` stands under, by the member's line.
-fn lifts(members: &[Member]) -> HashMap<(usize, usize), u32> {
+/// The base row and the line of the `level` each member under one of `members` stands under, by the
+/// member's line.
+fn lifts(members: &[Member]) -> HashMap<(usize, usize), (u32, &Member)> {
     members
         .iter()
         .filter(|level| matches!(level.role, MemberRole::Level))
-        .filter_map(|level| Some((level.nonneg_u32("y")?, &level.children.members)))
-        .flat_map(|(lift, under)| {
+        .filter_map(|level| Some((level.level_row()?, level)))
+        .flat_map(|lift| {
+            let under = &lift.1.children.members;
             under
                 .iter()
                 .map(move |member| ((member.span.start, member.span.end), lift))
@@ -625,7 +627,7 @@ fn lifts(members: &[Member]) -> HashMap<(usize, usize), u32> {
 fn component<'a>(
     member: &'a Member,
     built: &HashMap<(usize, usize), &'a ResolvedMember>,
-    lifts: &HashMap<(usize, usize), u32>,
+    lifts: &HashMap<(usize, usize), (u32, &'a Member)>,
 ) -> Option<Component<'a>> {
     let line = (member.span.start, member.span.end);
     let resolved = built.get(&line)?;
@@ -643,7 +645,7 @@ fn component<'a>(
     Some(Component {
         keyword,
         cell,
-        lift: lifts.get(&line).copied().unwrap_or(0),
+        lift: lifts.get(&line).copied().filter(|&(row, _)| row > 0),
         cells,
         facing,
         span: member.span.clone(),
@@ -966,10 +968,11 @@ fn unreachable(
             },
         ),
     };
+    let under = |level: &Member| format!("under `level {}`,", level.level_placing());
     let (at, fix) = match (component.cell.1, component.lift) {
-        (y, 0) => (format!("at y={y}"), why.fix),
-        (1, lift) => (format!("at y=1, under `level y={lift}`,"), why.raised),
-        (y, lift) => (format!("at y={y}, under `level y={lift}`,"), why.lifted),
+        (y, None) => (format!("at y={y}"), why.fix),
+        (1, Some((_, level))) => (format!("at y=1, {}", under(level)), why.raised),
+        (y, Some((_, level))) => (format!("at y={y}, {}", under(level)), why.lifted),
     };
     let mut diagnostic = Diagnostic::new(
         DiagnosticCode::RouteUnreachableComponent,

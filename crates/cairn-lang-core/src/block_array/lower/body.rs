@@ -13,9 +13,9 @@ use crate::intent::{DefIr, Member, MemberRole, Size, patched_actuator, role_of};
 use crate::prose::and_list;
 use crate::resolve::ScopeResolution;
 
-use crate::block_array::geometry::Declared;
+use crate::block_array::geometry::{Declared, Tract};
 use crate::block_array::material::{IdReading, TargetRegistry, resolve_block_state};
-use crate::block_array::wall_column::WallColumn;
+use crate::block_array::wall_column::{SectionWalls, WallColumn};
 use crate::block_array::{
     Bbox, BlockArray, Dims, Entity, MAX_STRUCTURE_VOLUME, Palette, PaletteFull, PaletteIndex,
     ResolvedBlock, ResolvedMember,
@@ -31,18 +31,24 @@ use super::door::{doors_holding, hang_doors};
 use super::fill::pour_fluids;
 use super::frame::lay_frames;
 use super::hanging::refuse_taken_frame_cells;
-use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
+use super::hull::{Hulls, Parts};
+use super::members::{
+    Contexts, MemberDisposition, StructCtx, material_refused, member_disposition,
+    member_will_paint, resolve_member_state,
+};
 use super::opened_wall::Masonry;
 use super::overlong::{KeptByMember, overlong_strings};
 use super::paint::{Openings, paint_member};
+use super::paint_set::{PaintSet, Section};
 use super::phase::Phase;
 use super::place::reads_a_slot;
 use super::repeat::is_imported;
+use super::roof_cells::RoofSeat;
 use super::rows::{Ground, Reach, highest_reach};
-use super::sizing::{Raisers, Seat, Volume, painting_walls, walls_rise_to_roof};
-use super::storey::storeys_of;
+use super::sizing::{Materials, Volume, extent, painting_walls, walls_rise_to_roof};
+use super::storey::{Storey, storeys_of};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
-use super::written::{OwnRows, Written, written_members};
+use super::written::{OwnRows, Written, joined, written_members};
 
 /// What every body of one run is lowered against.
 #[derive(Clone, Copy)]
@@ -70,13 +76,15 @@ pub(super) struct BodyDescriptor<'a> {
     pub(super) source_scope: String,
 }
 
-/// What lowering one body produced: the voxels, who built them, and the wall column they were
+/// What lowering one body produced: the voxels, who built them, and the wall columns they were
 /// painted against.
 pub(super) struct LoweredBody {
     pub(super) array: BlockArray,
     pub(super) members: Vec<ResolvedMember>,
     pub(super) placed_lines: PlacedLines,
-    pub(super) walls: WallColumn,
+    pub(super) walls: SectionWalls,
+    /// What its sections take up, in the block array.
+    pub(super) tracts: Vec<Tract>,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
     /// Whether the constraint checks judged the body.
@@ -96,15 +104,14 @@ pub(super) fn lower_body_to_block_array<'a>(
         palette_capacity,
         ..
     } = bodies;
-    let (interior_w, interior_h) = (body.size.w.get(), body.size.h.get());
+    let size = (body.size.w.get(), body.size.h.get());
     let raised = diagnostics.len();
 
     let theme_missing = scope.is_none_or(|sc| sc.bound_theme.is_none());
 
     // Flattened once: sizing and the phase buckets must read the same paint set.
-    let (flattened, repeats) = flatten_members(body.members, diagnostics);
-    // Unflattened: a roof a `level` drops is still written.
-    let written_members = written_members(body.members);
+    let paint_set = PaintSet::of(body.members, size, diagnostics);
+    let flattened = &paint_set.members;
     // A scope that reads no `mat_slot=` loses nothing to a missing theme (`spec/lint` "Materials
     // and targets"), so it is not reported.
     if theme_missing && flattened.iter().any(|(_, m)| reads_a_slot(m, defs)) {
@@ -114,61 +121,51 @@ pub(super) fn lower_body_to_block_array<'a>(
             body.header_span,
         ));
     }
-    let storeys = storeys_of(body.members);
-    let ground = Ground {
-        footprint: (interior_w, interior_h),
-        repeats: &repeats,
-        defs,
-        storeys: &storeys,
-    };
-    let volume = Volume::of(
-        &flattened,
-        ground,
-        (scope, registry, theme_missing),
-        diagnostics,
-    );
-    if !volume.dims.fits_volume_budget() {
-        diagnostics.push(diag_structure_too_large(&body, &volume));
+    let storeys = storeys_of(body.members, size);
+    let by_section = paint_set.by_section();
+    let materials = (scope, registry, theme_missing);
+    let volumes: Vec<Volume<'_>> = by_section
+        .iter()
+        .zip(&paint_set.sections)
+        .map(|(members, section)| {
+            let ground = Ground::of(section, &paint_set.repeats, defs, &storeys);
+            Volume::of(members, (section, ground), materials, diagnostics)
+        })
+        .collect();
+    let (dims, ring) = extent(&volumes, size);
+    if !dims.fits_volume_budget() {
+        diagnostics.push(diag_structure_too_large(&body, &volumes));
         return None;
     }
-    // One walk over the walls, read twice, so the volume and the carve see one list.
-    let painting_walls: Vec<(u32, u32)> =
-        painting_walls(&flattened, scope, registry, theme_missing).collect();
-    let (dims, overhang, seat) = (volume.dims, volume.raisers.overhang(), volume.seat_row());
     let mut palette = ScopePalette::with_capacity(palette_capacity);
 
-    let (buckets, patched) = bucket_members(&flattened, &written_members, diagnostics);
-    let ctx = StructCtx {
+    // Unflattened: a roof a `level` drops is still written.
+    let written_members = written_members(body.members, size);
+    let (buckets, patched) = bucket_members(flattened, &written_members.concat(), diagnostics);
+    let hulls = hulls_of(&by_section, &volumes, ring, materials);
+    let shared = Shared {
+        bodies,
         scope,
-        registry,
-        defs,
-        theme_missing,
+        size,
         dims,
-        overhang,
-        interior_w,
-        interior_h,
-        seat,
-        rise: volume.raisers.rise(),
-        wall_column: WallColumn::from_walls(painting_walls.iter().copied()),
-        painting_walls,
-        walls_rise: walls_rise_to_roof(&flattened, scope, registry, theme_missing, seat),
-        written: written_struct(&written_members, &flattened, ground, dims),
-        patched,
-        repeats,
-        openings: openings_of(&flattened),
-        villagers: villagers_of(&flattened),
-        storeys: storeys.clone(),
-        paint_set: flattened.clone(),
-        defaulted: RefCell::default(),
+        ring,
+        paint_set: &paint_set,
+        storeys: &storeys,
+        patched: &patched,
+        hulls: &hulls,
+        defaulted: &RefCell::default(),
     };
-    let (mut canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
-    canvas.leave_ground(overhang, &mut palette);
+    let contexts = shared.contexts(&by_section, &volumes, &written_members);
+    let (mut canvas, split_doors, derived) =
+        paint_phases(buckets, &contexts, &mut palette, diagnostics);
+    let tracts = tracts(&contexts, &volumes, dims.y);
+    canvas.leave_ground(&tracts, &mut palette);
     let stand_in = palette.stand_in();
     // Before anything reads the grid: a voxel painted after the palette filled holds air.
     let mut palette = filled_palette(palette, &body, registry, diagnostics)?;
 
-    report_phase_conflicts(&flattened, &canvas, stand_in, &split_doors, diagnostics);
-    let cut = cut_openings(&flattened, &canvas.wrote);
+    report_phase_conflicts(flattened, &canvas, stand_in, &split_doors, diagnostics);
+    let cut = cut_openings(flattened, &canvas.wrote);
     let pruned = prune_unreferenced(&mut palette, &canvas);
     debug_assert!(
         pruned.never_painted.is_empty(),
@@ -178,23 +175,251 @@ pub(super) fn lower_body_to_block_array<'a>(
         body.scope_label,
     );
 
-    let mut array = finished_array(dims, palette, pruned, body.source_scope, overhang, derived);
-    let placed = keep_entities(&canvas, &flattened, &mut array, bodies, raised, diagnostics);
-    let members = resolved_members(&flattened, &canvas, &array, &placed);
+    let mut array = finished_array(dims, palette, pruned, body.source_scope, ring, derived);
+    let placed = keep_entities(&canvas, flattened, &mut array, bodies, raised, diagnostics);
+    let members = resolved_members(flattened, &canvas, &array, &placed);
     let built = Built {
         members: &members,
         array: &array,
     };
-    let judged = target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
+    let judged = target_findings(
+        &built,
+        flattened,
+        &placed,
+        contexts.body(),
+        raised,
+        diagnostics,
+    );
 
     Some(LoweredBody {
         array,
         members,
         placed_lines: canvas.placed_lines(),
-        walls: ctx.wall_column,
+        walls: SectionWalls::of(
+            contexts
+                .sections
+                .into_iter()
+                .map(|ctx| (ctx.level, ctx.wall_column)),
+        ),
+        tracts,
         cut,
         judged,
     })
+}
+
+/// What the [`StructCtx`]s of one body's sections are built from.
+struct Shared<'a> {
+    bodies: BodyInputs<'a>,
+    scope: Option<&'a ScopeResolution>,
+    /// The body's `size=`.
+    size: (u32, u32),
+    dims: Dims,
+    /// How many cells of `dims` lie past that `size=` on each side.
+    ring: u32,
+    paint_set: &'a PaintSet<'a>,
+    storeys: &'a [Storey<'a>],
+    patched: &'a HashSet<usize>,
+    hulls: &'a Hulls,
+    defaulted: &'a RefCell<HashSet<usize>>,
+}
+
+impl<'a> Shared<'a> {
+    /// The context of each section, whose members `by_section` holds, sized as `volumes` and
+    /// written as `written`.
+    fn contexts(
+        &self,
+        by_section: &[Vec<(u32, &Member)>],
+        volumes: &[Volume<'_>],
+        written: &[Vec<(Option<u32>, &Member)>],
+    ) -> Contexts<'a> {
+        let written = self
+            .paint_set
+            .sections
+            .iter()
+            .zip(by_section)
+            .zip(written)
+            .map(|((section, members), written)| self.written(section, members, written))
+            .collect();
+        let sections = self
+            .paint_set
+            .sections
+            .iter()
+            .zip(by_section)
+            .zip(volumes)
+            .zip(joined(written, self.dims))
+            .enumerate()
+            .map(|(index, (((section, members), volume), written))| {
+                self.section(index, section, members, volume, written)
+            })
+            .collect();
+        Contexts {
+            sections,
+            section_of: &self.paint_set.section_of,
+        }
+    }
+
+    /// The section as `members` write it, those of `flattened` naming rows of their own whether or
+    /// not they paint.
+    fn written(
+        &self,
+        section: &Section<'_>,
+        flattened: &[(u32, &Member)],
+        members: &[(Option<u32>, &Member)],
+    ) -> Written {
+        let ground = Ground::of(
+            section,
+            &self.paint_set.repeats,
+            self.bodies.defs,
+            self.storeys,
+        );
+        let reach = |counts: fn(&Member) -> bool| {
+            highest_reach(flattened, ground, counts).map(Reach::extent)
+        };
+        let own = OwnRows {
+            extent: reach(|_| true).unwrap_or(0),
+            columns: reach(|member| matches!(member.role, MemberRole::Column))
+                .map(|extent| extent - 1),
+        };
+        Written::of(members, section, self.size, own)
+    }
+
+    /// The context of `section`, the one at `index`, whose `members` build `volume`.
+    fn section(
+        &self,
+        index: usize,
+        section: &Section<'a>,
+        members: &[(u32, &Member)],
+        volume: &Volume<'_>,
+        written: Written,
+    ) -> StructCtx<'a> {
+        let (scope, registry) = (self.scope, self.bodies.registry);
+        let theme_missing = scope.is_none_or(|sc| sc.bound_theme.is_none());
+        // One walk over the walls, read twice, so the volume and the carve see one list.
+        let painting_walls: Vec<(u32, u32)> =
+            painting_walls(members, scope, registry, theme_missing).collect();
+        StructCtx {
+            scope,
+            registry,
+            defs: self.bodies.defs,
+            theme_missing,
+            dims: self.dims,
+            at_origin: (self.ring, 0, self.ring),
+            footprint: section.footprint.moved(self.ring),
+            level: section.level,
+            base: section.base,
+            overhang: volume.raisers.overhang(),
+            seat: volume.seat_row(),
+            rise: volume.raisers.rise(),
+            wall_column: WallColumn::from_walls(painting_walls.iter().copied()),
+            painting_walls,
+            hulls: self.hulls,
+            index,
+            written,
+            patched: self.patched,
+            repeats: &self.paint_set.repeats,
+            storeys: self.storeys,
+            paint_set: &self.paint_set.members,
+            own_members: (0u32..)
+                .zip(&self.paint_set.section_of)
+                .filter(|&(_, &of)| of == index)
+                .map(|(member, _)| member)
+                .collect(),
+            defaulted: self.defaulted,
+        }
+    }
+}
+
+/// The hulls of a body's sections, each of `by_section` building its one of `volumes` in a block
+/// array that reaches `ring` cells past the body on each side.
+fn hulls_of(
+    by_section: &[Vec<(u32, &Member)>],
+    volumes: &[Volume<'_>],
+    ring: u32,
+    materials: Materials<'_>,
+) -> Hulls {
+    let sections = by_section.iter().zip(volumes);
+    Hulls::of(
+        sections
+            .map(|(members, volume)| hull_parts(members, volume, ring, materials))
+            .collect(),
+    )
+}
+
+/// The walls, floors and roofs that `members` build in the section of `volume`.
+fn hull_parts<'a>(
+    members: &[(u32, &'a Member)],
+    volume: &Volume<'_>,
+    ring: u32,
+    (scope, registry, theme_missing): (Option<&ScopeResolution>, Option<&dyn TargetRegistry>, bool),
+) -> Parts<'a> {
+    let row = volume.seat_row();
+    let masonry = volume
+        .seat
+        .map(|seat| seat.member)
+        .filter(|member| matches!(member.role, MemberRole::Walls));
+    Parts {
+        name: volume.named(),
+        base: volume.base,
+        seat: RoofSeat {
+            footprint: volume.footprint.moved(ring),
+            overhang: volume.raisers.overhang(),
+            row,
+        },
+        courses: WallColumn::from_walls(painting_walls(members, scope, registry, theme_missing)),
+        rises: walls_rise_to_roof(members, scope, registry, theme_missing, row),
+        floors: members
+            .iter()
+            .filter(|(_, member)| matches!(member.role, MemberRole::Floor))
+            .filter(|(_, member)| member_will_paint(member, scope, registry, theme_missing))
+            .map(|&(y_offset, _)| y_offset)
+            .collect(),
+        masonry: masonry.and_then(|member| {
+            let mut ignored_diagnostics = Vec::new();
+            resolve_member_state(
+                member,
+                scope,
+                registry,
+                &mut ignored_diagnostics,
+                theme_missing,
+            )
+            .bound()
+        }),
+        roofs: members
+            .iter()
+            .map(|&(_, member)| member)
+            .filter(|member| matches!(member.role, MemberRole::Roof))
+            .filter(|member| !material_refused(member, scope, registry, theme_missing))
+            .collect(),
+    }
+}
+
+/// What each section of `contexts`, which derives its one of `volumes`, takes up in a block array
+/// of `height` rows: all of them for the one section of a body, and for the body's own beside
+/// others, those from its lowest `floor` or `walls` up, none with neither.
+fn tracts(contexts: &Contexts<'_>, volumes: &[Volume<'_>], height: u32) -> Vec<Tract> {
+    let sections = contexts.sections.iter().zip(volumes);
+    sections
+        .filter_map(|(ctx, volume)| {
+            let lowest = || {
+                let members = ctx.section().map(|(_, member)| member);
+                members
+                    .filter(|(_, member)| {
+                        matches!(member.role, MemberRole::Floor | MemberRole::Walls)
+                    })
+                    .map(|(y_offset, _)| y_offset)
+                    .min()
+            };
+            let rows = match ctx.level {
+                Some(_) => ctx.base..volume.rows(),
+                None if volumes.len() == 1 => 0..height,
+                None => lowest()?..volume.rows(),
+            };
+            Some(Tract {
+                footprint: ctx.footprint,
+                rows,
+            })
+        })
+        .collect()
 }
 
 /// The palette `body` was painted from, or `None` after the finding that refuses one past its
@@ -310,42 +535,6 @@ fn placed_entities<'a>(
         .collect()
 }
 
-/// Every `door` and `window` of `flattened`, with its index.
-fn openings_of<'a>(flattened: &[(u32, &'a Member)]) -> Vec<(u32, &'a Member)> {
-    flattened
-        .iter()
-        .copied()
-        .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
-        .collect()
-}
-
-/// Every `villager` of `flattened`, for a `trade` to name.
-fn villagers_of<'a>(flattened: &[(u32, &'a Member)]) -> Vec<&'a Member> {
-    flattened
-        .iter()
-        .map(|(_, member)| *member)
-        .filter(|member| matches!(member.role, MemberRole::Villager))
-        .collect()
-}
-
-/// The struct `members` write on `ground`, at least as tall as the `dims` it is built with, the
-/// members of `flattened` naming rows of their own whether or not they paint.
-fn written_struct(
-    members: &[(Option<u32>, &Member)],
-    flattened: &[(u32, &Member)],
-    ground: Ground<'_>,
-    dims: Dims,
-) -> Written {
-    let reach = |counts: fn(&Member) -> bool| {
-        highest_reach(flattened, ground, counts).map_or(0, Reach::extent)
-    };
-    let own = OwnRows {
-        extent: reach(|_| true),
-        columns: reach(|member| matches!(member.role, MemberRole::Column)).saturating_sub(1),
-    };
-    Written::of(members, ground.footprint, own).raised_to(dims.y)
-}
-
 /// The `W_PHASE_CONFLICT`s on `canvas`: each pair of members, and of frames, of one phase where
 /// the later took cells from the earlier, unless the pack decides whether `stand_in` differs from
 /// the block it met, and each of `split_doors` a later phase other than `raw` split.
@@ -428,14 +617,14 @@ fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
 }
 
 /// The body's array over the `pruned` grid, its palette put in canonical order, with the keys
-/// `derived` per slot before the prune and `at=0,0,0` naming the footprint corner `overhang` cells
-/// in along x and z.
+/// `derived` per slot before the prune and `at=0,0,0` naming the footprint corner `ring` cells in
+/// along x and z.
 fn finished_array(
     dims: Dims,
     palette: Palette,
     pruned: Pruned,
     source_scope: String,
-    overhang: u32,
+    ring: u32,
     derived: Vec<Vec<String>>,
 ) -> BlockArray {
     let mut kept_derived = vec![Vec::new(); palette.entries.len()];
@@ -451,7 +640,7 @@ fn finished_array(
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope,
-        at_origin: (overhang, 0, overhang),
+        at_origin: (ring, 0, ring),
         derived: kept_derived,
     };
     // After the prune, so dropped entries are not sorted and the grid is renumbered once.
@@ -589,7 +778,7 @@ fn resolved_members(
 /// slot the keys derived at every cell that holds it.
 fn paint_phases(
     buckets: PhaseBuckets<'_>,
-    ctx: &StructCtx<'_>,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> (Canvas, SplitDoors, Vec<Vec<String>>) {
@@ -599,7 +788,7 @@ fn paint_phases(
         keeps_state,
     } = buckets;
     let masonry = Masonry::of(&by_phase[Phase::Massing.index()]);
-    let mut canvas = Canvas::new(ctx.dims, phases);
+    let mut canvas = Canvas::new(contexts.body().dims, phases);
     let mut openings = Openings::default();
     let mut whole = Vec::new();
     for (phase, bucket) in Phase::ALL.into_iter().zip(by_phase) {
@@ -607,7 +796,7 @@ fn paint_phases(
             Phase::Massing | Phase::Envelope | Phase::Fixtures | Phase::Raw => {
                 run_phase(
                     bucket,
-                    ctx,
+                    contexts,
                     palette,
                     &mut canvas,
                     &mut openings,
@@ -617,7 +806,7 @@ fn paint_phases(
             Phase::Openings => {
                 run_phase(
                     bucket,
-                    ctx,
+                    contexts,
                     palette,
                     &mut canvas,
                     &mut openings,
@@ -627,14 +816,14 @@ fn paint_phases(
                 hang_doors(&openings.hung, &masonry, palette, &mut canvas);
                 // After every cut and hinge, so no frame closes an opening or turns a hinge.
                 let frames = std::mem::take(&mut openings.frames);
-                lay_frames(frames, &masonry, ctx, palette, &mut canvas);
+                lay_frames(frames, &masonry, contexts, palette, &mut canvas);
                 // A door split before this is its own phase's finding.
                 whole = doors_holding(&openings.hung, 2, &canvas);
             }
-            Phase::Fluids => pour_fluids(bucket, ctx, palette, &mut canvas, diagnostics),
+            Phase::Fluids => pour_fluids(bucket, contexts, palette, &mut canvas, diagnostics),
         }
     }
-    let derived = ctx.registry.map_or_else(Vec::new, |registry| {
+    let derived = contexts.body().registry.map_or_else(Vec::new, |registry| {
         derive_connections(&mut canvas, palette, registry, &keeps_state)
     });
     let all = doors_holding(&openings.hung, 1, &canvas);
@@ -715,18 +904,17 @@ fn bucket_members<'a>(
 /// [`MemberCanvas`]: super::canvas::MemberCanvas
 pub(super) fn run_phase(
     bucket: Vec<(u32, u32, &Member)>,
-    ctx: &StructCtx<'_>,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
     openings: &mut Openings,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    for (index, y_offset, member) in bucket {
+    for (index, ..) in bucket {
         let mut member_canvas = canvas.for_member(index);
         paint_member(
-            member,
-            y_offset,
-            ctx,
+            index,
+            contexts,
             palette,
             &mut member_canvas,
             openings,
@@ -910,22 +1098,32 @@ fn diag_palette_too_large(
 
 /// The finding that the scope derives more voxels than [`MAX_STRUCTURE_VOLUME`] allows, naming
 /// what sets each axis it gives.
-fn diag_structure_too_large(body: &BodyDescriptor<'_>, volume: &Volume<'_>) -> Diagnostic {
-    let raisers = &volume.raisers;
+fn diag_structure_too_large(body: &BodyDescriptor<'_>, volumes: &[Volume<'_>]) -> Diagnostic {
     let past_the_maximum = |voxels: Option<u128>| {
         voxels
             .and_then(|voxels| usize::try_from(voxels).ok())
             .is_none_or(|voxels| voxels > MAX_STRUCTURE_VOLUME)
     };
     let size = format!("`size={}x{}`", body.size.w, body.size.h);
-    let widest = raisers.widest;
-    let widened =
-        |side: u32| u128::from(side) + 2 * u128::from(widest.map_or(0, |(_, overhang)| overhang));
-    let (x, z) = (widened(body.size.w.get()), widened(body.size.h.get()));
+    let footprint = (body.size.w.get(), body.size.h.get());
+    let widest = volumes
+        .iter()
+        .filter_map(|volume| Some((volume.raisers.widest?, volume.ring(footprint))))
+        .filter(|&(_, ring)| ring > 0)
+        .reduce(|widest, next| if next.1 > widest.1 { next } else { widest });
+    let widened = |side: u32| u128::from(side) + 2 * u128::from(widest.map_or(0, |(_, ring)| ring));
+    let (x, z) = (widened(footprint.0), widened(footprint.1));
     let mut notes = vec![match widest {
-        Some((roof, overhang)) => DiagnosticNote {
+        Some(((roof, overhang), ring)) => DiagnosticNote {
             span: Some(roof.span.clone()),
-            message: format!("X and Z are {size} and twice this roof's `overhang={overhang}`"),
+            message: if ring == overhang {
+                format!("X and Z are {size} and twice this roof's `overhang={overhang}`")
+            } else {
+                format!(
+                    "X and Z are {size} and twice the {ring} columns this roof's \
+                     `overhang={overhang}` reaches past it"
+                )
+            },
         },
         None => DiagnosticNote {
             span: None,
@@ -943,7 +1141,11 @@ fn diag_structure_too_large(body: &BodyDescriptor<'_>, volume: &Volume<'_>) -> D
             fix,
         )
     } else {
-        let (y, raised_by) = height_of(raisers, volume.seat);
+        let (y, raised_by) = volumes
+            .iter()
+            .map(height_of)
+            .reduce(|highest, next| if next.0 > highest.0 { next } else { highest })
+            .unwrap_or((1, Vec::new()));
         notes.extend(raised_by);
         (
             format!("an extent of {x}x{y}x{z} voxels,"),
@@ -967,9 +1169,10 @@ fn diag_structure_too_large(body: &BodyDescriptor<'_>, volume: &Volume<'_>) -> D
     }
 }
 
-/// The exact `y` extent `raisers` and the roof's `seat` give, with a note at each member that sets
-/// it, none when only the base row does.
-fn height_of(raisers: &Raisers<'_>, seat: Option<Seat<'_>>) -> (u128, Vec<DiagnosticNote>) {
+/// The exact `y` extent `volume` gives, with a note at each member that sets it, none when only the
+/// base row does.
+fn height_of(volume: &Volume<'_>) -> (u128, Vec<DiagnosticNote>) {
+    let (raisers, seat, base) = (&volume.raisers, volume.seat, u128::from(volume.base));
     let at = |member: &Member, message: String| DiagnosticNote {
         span: Some(member.span.clone()),
         message,
@@ -979,11 +1182,14 @@ fn height_of(raisers: &Raisers<'_>, seat: Option<Seat<'_>>) -> (u128, Vec<Diagno
         _ => format!("{count} rows"),
     };
     let rise = raisers.tallest.map(|(roof, rise)| (roof, u128::from(rise)));
-    let built = 1 + seat.map_or(0, |seat| seat.top) + rise.map_or(0, |(_, rise)| rise);
+    let built = match (seat, rise) {
+        (None, None) => 1,
+        _ => 1 + seat.map_or(base, |seat| seat.top) + rise.map_or(0, |(_, rise)| rise),
+    };
     if let Some(highest) = raisers.highest.filter(|highest| highest.rows > built) {
         let level = match highest.y_offset {
             0 => String::new(),
-            y => format!(", counting `level y={y}`"),
+            y => format!(", counting {}", volume.level_named(y)),
         };
         let message = format!("Y is {}, as {}{level}", highest.rows, reached(highest));
         return (highest.rows, vec![at(highest.member, message)]);
@@ -998,7 +1204,7 @@ fn height_of(raisers: &Raisers<'_>, seat: Option<Seat<'_>>) -> (u128, Vec<Diagno
             let mut parts = vec!["the base row".to_owned()];
             if matches!(seat.member.role, MemberRole::Walls) {
                 if seat.y_offset > 0 {
-                    parts.push(format!("`level y={}`", seat.y_offset));
+                    parts.push(volume.level_named(seat.y_offset));
                 }
                 parts.push(format!(
                     "these walls' `height={}`",
@@ -1020,13 +1226,15 @@ fn height_of(raisers: &Raisers<'_>, seat: Option<Seat<'_>>) -> (u128, Vec<Diagno
             }
             notes
         }
-        (None, Some((roof, rise))) => vec![at(
-            roof,
-            format!(
-                "Y is {built}: the base row and the {} this roof rises",
-                rows(rise)
-            ),
-        )],
+        (None, Some((roof, rise))) => {
+            let mut parts = vec!["the base row".to_owned()];
+            if base > 0 {
+                parts.push(format!("the {} its `level` stands over it", rows(base)));
+            }
+            parts.push(format!("the {} this roof rises", rows(rise)));
+            let parts = and_list(&parts).expect("the base row is listed");
+            vec![at(roof, format!("Y is {built}: {parts}"))]
+        }
         (None, None) => Vec::new(),
     };
     (built, notes)

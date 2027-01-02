@@ -12,7 +12,7 @@ use crate::intent::{Member, MemberRole};
 
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, ident_or_ignore};
 use crate::block_array::geometry::{AtCell, Declared};
-use crate::block_array::openings::{DOOR_HEIGHT, WallSide, wall_cell, wall_length};
+use crate::block_array::openings::{DOOR_HEIGHT, WallSide};
 use crate::block_array::roof::{StairShape, stair_state};
 use crate::block_array::{Bbox, BlockState, Compass, PaletteIndex};
 
@@ -23,8 +23,9 @@ use super::fixture::{
     thin_axes, thin_growth, thin_sizes, written_facing,
 };
 use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
-use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state, side_name};
-use super::opened_wall::OpenedWall;
+use super::members::{
+    Contexts, MemberState, StructCtx, default_block_id, resolve_member_state, side_name,
+};
 use super::opening::placed_opening;
 use super::storey::{Storey, climbed_to};
 
@@ -57,18 +58,18 @@ const CLIMBING_ROWS: u32 = 3;
 /// The rows a player standing on the last step takes.
 const STANDING_ROWS: u32 = 2;
 
-/// Build a `staircase` or `ladder`.
+/// Build the `staircase` or `ladder` at `index` of the paint set.
 pub(super) fn fill_flight(
-    member: &Member,
-    y_offset: u32,
-    ctx: &StructCtx<'_>,
+    index: u32,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let (_, member) = contexts.member(index);
     let keyword = member.role.keyword();
     let unread = read_facing(member).err();
-    let not_built = match build(member, y_offset, ctx, palette, canvas, diagnostics) {
+    let not_built = match build(index, contexts, palette, canvas, diagnostics) {
         Ok(true) => None,
         Ok(false) => Some(format!(
             "this {keyword} is not built either way — see the finding on the material its \
@@ -99,19 +100,20 @@ fn read_facing(member: &Member) -> Result<Option<&str>, UnreadArgument> {
 /// [`fill_flight`], answering whether the flight was built, or the finding that refuses it; a state
 /// literal the target refuses is reported where it is written and builds nothing.
 fn build(
-    member: &Member,
-    y_offset: u32,
-    ctx: &StructCtx<'_>,
+    index: u32,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<bool, Refusal> {
+    let (y_offset, member) = contexts.member(index);
+    let ctx = contexts.of(index);
     let climb = Climb::read(member, y_offset, ctx)?;
     let flight = climb.flight(climb.offset(ctx)?, ctx);
-    if let Some(refusal) = climb.door_refusal(&flight, ctx) {
+    if let Some(refusal) = climb.door_refusal(&flight, contexts, ctx) {
         return Err(refusal);
     }
-    if let Some(refusal) = climb.crossing_refusal(&flight, ctx) {
+    if let Some(refusal) = climb.crossing_refusal(&flight, contexts, ctx) {
         return Err(refusal);
     }
     let cut = climb.cut(&flight, canvas, ctx)?;
@@ -205,8 +207,8 @@ impl<'a> Climb<'a> {
             side,
             along,
             base: y_offset,
-            to: climbed_to(member, y_offset, &ctx.storeys)?,
-            length: wall_length(side, ctx.interior_w, ctx.interior_h),
+            to: climbed_to(member, y_offset, ctx.storeys, ctx.body_footprint())?,
+            length: ctx.footprint.wall_length(side),
         })
     }
 
@@ -286,8 +288,8 @@ impl<'a> Climb<'a> {
     fn longer_wall(&self, ctx: &StructCtx<'_>) -> String {
         let needs = u64::from(self.rows()) + 2;
         let (axis, across) = match self.side {
-            WallSide::Front | WallSide::Back => ("size.w", ctx.interior_h),
-            WallSide::Left | WallSide::Right => ("size.h", ctx.interior_w),
+            WallSide::Front | WallSide::Back => ("size.w", ctx.footprint.h),
+            WallSide::Left | WallSide::Right => ("size.h", ctx.footprint.w),
         };
         let turned = if u64::from(across) >= needs {
             let sides = match self.side {
@@ -345,8 +347,8 @@ impl<'a> Climb<'a> {
             _ => offset - 1,
         };
         let across = match self.side {
-            WallSide::Front | WallSide::Back => ctx.interior_h,
-            WallSide::Left | WallSide::Right => ctx.interior_w,
+            WallSide::Front | WallSide::Back => ctx.footprint.h,
+            WallSide::Left | WallSide::Right => ctx.footprint.w,
         };
         let foot = if (1..=self.length - 2).contains(&before) {
             Some(self.inside(before, 1, top, ctx))
@@ -362,21 +364,26 @@ impl<'a> Climb<'a> {
 
     /// The cell `depth` cells in from the wall at `offset`, on row `row`.
     fn inside(&self, offset: u32, depth: u32, row: u32, ctx: &StructCtx<'_>) -> Cell {
-        let (x, z) = wall_cell(self.side, offset, ctx.interior_w, ctx.interior_h)
+        let (x, z) = ctx
+            .footprint
+            .wall_column(self.side, offset)
             .expect("a flight lies along its wall");
         let (dx, dz) = self.side.outward_normal();
         let inward = |at: u32, step: i32| {
             let moved = i64::from(at) - i64::from(step) * i64::from(depth);
-            u32::try_from(moved)
-                .expect("a cell inside the walls lies in the footprint")
-                .saturating_add(ctx.overhang)
+            u32::try_from(moved).expect("a cell inside the walls lies in the footprint")
         };
         (inward(x, dx), row, inward(z, dz))
     }
 
     /// The refusal of a flight that stands in a cell a `door` opens onto, or `None`.
-    fn door_refusal(&self, flight: &Flight, ctx: &StructCtx<'_>) -> Option<Refusal> {
-        let doorways = doorways(ctx);
+    fn door_refusal(
+        &self,
+        flight: &Flight,
+        contexts: &Contexts<'_>,
+        ctx: &StructCtx<'_>,
+    ) -> Option<Refusal> {
+        let doorways = doorways(contexts);
         let in_the_way = |flight: &Flight| {
             doorways.iter().find_map(|(door, cells)| {
                 let step = flight.steps.iter().find(|step| cells.contains(step))?;
@@ -413,19 +420,21 @@ impl<'a> Climb<'a> {
 
     /// The refusal of a flight that takes a step of another, or that another's step stands over
     /// too low to climb under, or `None`.
-    fn crossing_refusal(&self, flight: &Flight, ctx: &StructCtx<'_>) -> Option<Refusal> {
-        let others = ctx.paint_set.iter().filter(|(_, other)| {
+    fn crossing_refusal(
+        &self,
+        flight: &Flight,
+        contexts: &Contexts<'_>,
+        ctx: &StructCtx<'_>,
+    ) -> Option<Refusal> {
+        let flights = ctx.paint_set.iter().zip(contexts.section_of);
+        let others = flights.filter(|((_, other), _)| {
             matches!(other.role, MemberRole::Staircase | MemberRole::Ladder)
                 && other.span != self.member.span
         });
-        for &(y_offset, other) in others {
-            let Ok(climb) = Climb::read(other, y_offset, ctx) else {
+        for (&(y_offset, other), &section) in others {
+            let Ok(steps) = steps_of(other, y_offset, &contexts.sections[section]) else {
                 continue;
             };
-            let Ok(offset) = climb.offset(ctx) else {
-                continue;
-            };
-            let steps = climb.flight(offset, ctx).steps;
             let taken = flight
                 .steps
                 .iter()
@@ -572,23 +581,24 @@ impl<'a> Climb<'a> {
     }
 }
 
+/// The cells `member` steps on, in the section of `ctx`.
+fn steps_of(member: &Member, y_offset: u32, ctx: &StructCtx<'_>) -> Result<Vec<Cell>, Refusal> {
+    let climb = Climb::read(member, y_offset, ctx)?;
+    Ok(climb.flight(climb.offset(ctx)?, ctx).steps)
+}
+
 /// Every `door` of the body that stands, with the cells a player passing through it takes.
-fn doorways<'a>(ctx: &StructCtx<'a>) -> Vec<(&'a Member, Vec<Cell>)> {
-    ctx.openings
-        .iter()
-        .filter(|(_, member)| matches!(member.role, MemberRole::Door))
-        .filter_map(|&(y_offset, door)| {
+fn doorways<'a>(contexts: &Contexts<'a>) -> Vec<(&'a Member, Vec<Cell>)> {
+    contexts
+        .openings()
+        .filter(|(_, (_, member))| matches!(member.role, MemberRole::Door))
+        .filter_map(|(ctx, (y_offset, door))| {
             let opening = placed_opening(door, y_offset, ctx)?;
             let (at, _) = *opening.stamps.first()?;
             let (x, top, z) = opening.wall.cell(at, opening.top, ctx)?;
             let (dx, dz) = opening.wall.seen_as().outward_normal();
-            // Outside an outer wall nothing inside the struct stands.
-            let sides: &[i32] = match opening.wall {
-                OpenedWall::Outer(_) => &[-1],
-                OpenedWall::Inner(_) => &[-1, 0, 1],
-            };
-            let cells = sides
-                .iter()
+            let cells = [-1, 0, 1]
+                .into_iter()
                 .flat_map(|by| {
                     let (x, z) = (
                         x.saturating_add_signed(dx * by),
@@ -609,10 +619,7 @@ fn above((x, y, z): Cell, rows: u32) -> Cell {
 
 /// `cell` as an `at=` in the body writes it.
 fn at((x, y, z): Cell, ctx: &StructCtx<'_>) -> AtCell {
-    AtCell::from_origin(
-        (i64::from(x), i64::from(y), i64::from(z)),
-        (ctx.overhang, 0, ctx.overhang),
-    )
+    AtCell::from_origin((i64::from(x), i64::from(y), i64::from(z)), ctx.at_origin)
 }
 
 /// `member` as a message names it: `` `door id=front` ``, or its keyword alone without an `id=`.
