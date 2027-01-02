@@ -32,8 +32,8 @@ on:
       - ".github/scripts/BlockStateProbe.java"
       - ".github/workflows/minecraft.yml"
   schedule:
-    # Weekly, off the hour, for a change to Java 25 or to what Mojang and GeyserMC serve, which no
-    # path above sees.
+    # Weekly, off the hour, for a new release, or a change to Java 25 or to what Mojang and GeyserMC
+    # serve, which no path above sees.
     - cron: "37 5 * * 1"
   workflow_dispatch:
 
@@ -44,6 +44,18 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  releases:
+    name: Registry packs cover the current releases
+    # A release comes out on its own day, so it is no push's or pull request's failure.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the newest releases with the packs
+        run: python3 .github/scripts/pack_releases.py
+
   load:
     name: Examples load in Minecraft Java
     runs-on: ubuntu-latest
@@ -70,7 +82,7 @@ jobs:
           restore-keys: minecraft-
 
       - name: Install Java
-        # 26.3's server needs Java 25, which the older targets run on too.
+        # The newest targets' servers need Java 25, which the older ones run on too.
         uses: actions/setup-java@v6
         with:
           distribution: temurin

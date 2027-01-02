@@ -99,7 +99,7 @@ fn a_block_whose_states_change_between_versions_reads_each_versions_own() {
 fn since_and_until_name_the_first_and_last_carried_versions_that_declare_an_id() {
     let java = builtin_pack(Edition::Java).blocks();
     assert_eq!(java.since("minecraft:stone"), Some("1.20.4"));
-    assert_eq!(java.until("minecraft:stone"), Some("26.3"));
+    assert_eq!(java.until("minecraft:stone"), Some("26.4.1"));
     assert_eq!(java.since("minecraft:pale_oak_planks"), Some("1.21.4"));
     assert_eq!(java.since("minecraft:iron_chain"), Some("26.3"));
     assert_eq!(java.until("minecraft:chain"), Some("1.21.4"));

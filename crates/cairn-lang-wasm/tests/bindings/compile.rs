@@ -144,7 +144,7 @@ fn an_unshipped_target_is_refused_beside_the_findings_with_the_ir_kept() {
             line: None,
             col: None,
             primary: "unsupported java target `1.2`. did you mean `1.21`? supported targets: \
-                      1.20.4, 1.21, 1.21.4, 26.3, latest"
+                      1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, latest"
                 .to_owned(),
             notes: Vec::new(),
         }],
@@ -168,7 +168,7 @@ fn an_unshipped_target_is_refused_beside_an_error_finding_and_answers_no_ir() {
             line: None,
             col: None,
             primary: "unsupported java target `1.2`. did you mean `1.21`? supported targets: \
-                      1.20.4, 1.21, 1.21.4, 26.3, latest"
+                      1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, latest"
                 .to_owned(),
             notes: Vec::new(),
         }],
@@ -193,7 +193,7 @@ fn a_floor_the_target_is_below_is_a_finding_at_its_line_and_no_run_level_refusal
             "end_col": 24,
             "primary": "this file requires version>=1.21 (target 1.20.4)",
             "notes": [
-                { "message": "valid java targets: 1.21, 1.21.4, 26.3" },
+                { "message": "valid java targets: 1.21, 1.21.4, 26.3, 26.4.1" },
                 { "message": "fix: --target 1.21, or lower the `@requires` floor" },
             ],
             "data": {
@@ -201,7 +201,7 @@ fn a_floor_the_target_is_below_is_a_finding_at_its_line_and_no_run_level_refusal
                 "edition": "java",
                 "floor": "version>=1.21",
                 "target": "1.20.4",
-                "valid": ["1.21", "1.21.4", "26.3"],
+                "valid": ["1.21", "1.21.4", "26.3", "26.4.1"],
             },
         }]),
     );
@@ -294,7 +294,7 @@ fn an_unshipped_target_is_refused_after_a_conflict_with_the_ir_kept() {
                 line: None,
                 col: None,
                 primary: "unsupported bedrock target `9.9`. supported targets: 1.21.0, 1.21.40, \
-                          1.21.60, 1.26.60, latest"
+                          1.21.60, 1.26.60, 1.26.70, latest"
                     .to_owned(),
                 notes: Vec::new(),
             },

@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "latest": "1.26.60",
+  "latest": "1.26.70",
   "source": "Release list from Mojang/bedrock-samples `version.json`. `data_version` is each release's own number packed as (major<<24)|(minor<<16)|(patch<<8), an ordering key that never reaches an artifact. A targetable row's `block_version` is the block-state version its palette carries, packed the same way with the revision in the low byte; it is extracted by `.github/scripts/extract_registry.py`, and releases can share one.",
   "versions": [
     {
@@ -206,6 +206,12 @@
       "data_version": 18496512,
       "block_version": 18168865,
       "released": "2026-10-27"
+    },
+    {
+      "mc_version": "1.26.70",
+      "data_version": 18499072,
+      "block_version": 18168865,
+      "released": "2026-12-08"
     }
   ]
 }

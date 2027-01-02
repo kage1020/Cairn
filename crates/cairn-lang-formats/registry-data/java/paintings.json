@@ -4,7 +4,7 @@
   "source": "Each targetable version's `painting_variant` registry, read from its server jar: the data files under `data/minecraft/painting_variant/` from 1.21, which give each painting's width and height, and before them the variants the game registers in code. A painting the game only places by command, as `earth`, is a variant like any other.",
   "tables": [
     {
-      "versions": ["1.20.4", "1.21", "1.21.4", "26.3"],
+      "versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"],
       "paintings": [
         {"variant": "kebab", "width": 1, "height": 1},
         {"variant": "aztec", "width": 1, "height": 1},
@@ -39,7 +39,7 @@
       ]
     },
     {
-      "versions": ["1.21", "1.21.4", "26.3"],
+      "versions": ["1.21", "1.21.4", "26.3", "26.4.1"],
       "paintings": [
         {"variant": "meditative", "width": 1, "height": 1},
         {"variant": "prairie_ride", "width": 1, "height": 2},
@@ -64,7 +64,7 @@
       ]
     },
     {
-      "versions": ["26.3"],
+      "versions": ["26.3", "26.4.1"],
       "paintings": [
         {"variant": "dennis", "width": 3, "height": 3}
       ]

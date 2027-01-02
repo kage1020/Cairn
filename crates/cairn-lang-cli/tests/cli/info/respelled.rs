@@ -70,13 +70,13 @@ fn each_respelled_token_is_named_with_the_table_that_maps_it() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, \
-             per the registry pack's alias table",
+             26.4.1, per the registry pack's alias table",
             "note: s.crn:4:16: `minecraft:cauldron` is written `minecraft:water_cauldron` at java \
-             1.20.4, 1.21, 1.21.4, 26.3, per the registry pack's meaning table",
+             1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, per the registry pack's meaning table",
             "note: s.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at bedrock \
-             1.26.60, per the registry pack's alias table",
+             1.26.60, 1.26.70, per the registry pack's alias table",
             "note: s.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at \
-             bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60, per the registry pack's state map",
+             bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70, per the registry pack's state map",
         ],
     );
 }
@@ -93,7 +93,7 @@ fn only_the_versions_the_floors_admit_are_weighed() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:4:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at bedrock \
-          1.21.40, 1.21.60, 1.26.60, per the registry pack's state map"
+          1.21.40, 1.21.60, 1.26.60, 1.26.70, per the registry pack's state map"
         ],
         "1.21.0, which writes `stone_bricks` as `stonebrick`, is below the floor",
     );
@@ -112,13 +112,13 @@ fn a_token_bound_twice_is_named_at_each_binding_and_listed_once() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, \
-             per the registry pack's alias table",
+             26.4.1, per the registry pack's alias table",
             "note: s.crn:3:16: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, \
-             per the registry pack's alias table",
+             26.4.1, per the registry pack's alias table",
             "note: s.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at bedrock \
-             1.26.60, per the registry pack's alias table",
+             1.26.60, 1.26.70, per the registry pack's alias table",
             "note: s.crn:3:16: `minecraft:chain` is written `minecraft:iron_chain` at bedrock \
-             1.26.60, per the registry pack's alias table",
+             1.26.60, 1.26.70, per the registry pack's alias table",
         ],
     );
 }
@@ -148,7 +148,7 @@ fn a_version_that_refuses_the_states_names_no_spelling() {
         "the range-wide palette carries the state: {}",
         run.stderr
     );
-    assert_stream(&run.stderr, &[(2, 17, "error", "E_STATE_DOMAIN"); 4]);
+    assert_stream(&run.stderr, &[(2, 17, "error", "E_STATE_DOMAIN"); 5]);
     assert_eq!(respelled_notes(&fixture, &run), Vec::<String>::new());
 }
 
@@ -169,7 +169,7 @@ fn a_walkway_path_is_named_where_it_is_written() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:13:35: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, \
-             per the registry pack's alias table"
+             26.4.1, per the registry pack's alias table"
         ],
     );
 }
@@ -187,7 +187,7 @@ fn a_part_a_selector_row_lays_is_named_where_the_row_binds_it() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:3:30: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, \
-             per the registry pack's alias table"
+             26.4.1, per the registry pack's alias table"
         ],
     );
 }
@@ -205,7 +205,7 @@ fn a_theme_floor_leaves_the_versions_below_it_unweighed() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:4:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at bedrock \
-             1.21.40, 1.21.60, 1.26.60, per the registry pack's state map"
+             1.21.40, 1.21.60, 1.26.60, 1.26.70, per the registry pack's state map"
         ],
         "1.21.0, which writes `stone_bricks` as `stonebrick`, is below the theme's floor",
     );
@@ -228,6 +228,7 @@ fn json_lists_each_version_with_the_id_it_writes() {
                     "col": 17,
                     "written": [
                         { "version": "26.3", "id": "minecraft:iron_chain", "through": "aliases" },
+                        { "version": "26.4.1", "id": "minecraft:iron_chain", "through": "aliases" },
                     ],
                 }],
             },
@@ -240,6 +241,11 @@ fn json_lists_each_version_with_the_id_it_writes() {
                     "written": [
                         {
                             "version": "1.26.60",
+                            "id": "minecraft:iron_chain",
+                            "through": "aliases",
+                        },
+                        {
+                            "version": "1.26.70",
                             "id": "minecraft:iron_chain",
                             "through": "aliases",
                         },
@@ -266,7 +272,7 @@ fn a_library_def_a_body_places_is_named_at_its_place_line() {
         respelled_notes(&fixture, &run),
         [
             "note: s.crn:6:3: `minecraft:bricks` is written `minecraft:brick_block` at bedrock \
-             1.21.0, 1.21.40, 1.21.60, 1.26.60, per the registry pack's state map"
+             1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70, per the registry pack's state map"
         ],
     );
 }

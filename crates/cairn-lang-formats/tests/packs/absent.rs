@@ -28,7 +28,7 @@ fn a_slot_bound_to_a_block_only_one_edition_has_is_refused_at_the_others_target(
         (
             "border_block",
             Edition::Java,
-            "`minecraft:border_block` is a block only Bedrock has, so `java 26.3` cannot build it",
+            "`minecraft:border_block` is a block only Bedrock has, so `java 26.4.1` cannot build it",
             "the border block, which Bedrock uses to wall players in; Java has no such block",
             "the semantic layer is edition-neutral: bind this slot from a `theme NAME_bedrock` and \
              give `theme NAME_java` a block Java has, or place the block with a `raw_block` under \
@@ -37,7 +37,7 @@ fn a_slot_bound_to_a_block_only_one_edition_has_is_refused_at_the_others_target(
         (
             "test_block",
             Edition::Bedrock,
-            "`minecraft:test_block` is a block only Java has, so `bedrock 1.26.60` cannot build it",
+            "`minecraft:test_block` is a block only Java has, so `bedrock 1.26.70` cannot build it",
             "a block of Java's test framework, which runs and reports the tests a structure \
              holds; Bedrock has no such block",
             "the semantic layer is edition-neutral: bind this slot from a `theme NAME_java` and \
@@ -92,7 +92,7 @@ fn a_guarded_raw_block_builds_only_on_its_edition_and_an_unguarded_one_is_offere
         [(
             DiagnosticCode::UnknownId,
             "minecraft:border_block",
-            "`minecraft:border_block` is not a block in `java 26.3`".to_owned(),
+            "`minecraft:border_block` is not a block in `java 26.4.1`".to_owned(),
             vec![
                 "`minecraft:border_block` is a block only Bedrock has: the border block, which \
                  Bedrock uses to wall players in; Java has no such block; put this line under \

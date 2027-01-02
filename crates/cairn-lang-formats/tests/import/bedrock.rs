@@ -229,7 +229,7 @@ struct heads size=7x2
 
 #[test]
 fn a_wall_head_is_written_with_the_facing_that_picks_it_from_the_floor_head() {
-    for version in ["1.21.60", "1.26.60"] {
+    for version in ["1.21.60", "1.26.60", "1.26.70"] {
         let (import, file, rebuilt) = round_trip(WALL_HEADS, "heads", version);
         assert_eq!(
             body(&import.transliteration.source),
@@ -511,7 +511,7 @@ fn a_file_counts_as_saved_at_its_stamp_only_when_its_whole_palette_was_first_sav
             ("bedrock 1.21.60".to_owned(), false),
             ("bedrock 1.21.60".to_owned(), false),
             ("bedrock 1.21.40".to_owned(), false),
-            ("bedrock 1.26.60".to_owned(), false),
+            ("bedrock 1.26.70".to_owned(), false),
         ]
     );
 }
@@ -764,7 +764,7 @@ fn a_palette_with_no_version_is_stamped_with_the_latest_target() {
     assert!(import.transliteration.source.starts_with(&header(
         "one.mcstructure",
         "no block version",
-        "1.26.60",
+        "1.26.70",
         "the latest shipped target, since the file names no version"
     )));
 }
@@ -791,8 +791,8 @@ fn a_block_version_past_every_shipped_target_is_refused() {
     assert_eq!(
         error.to_string(),
         "the file was saved at block version 1.64.0.0, past every bedrock target this build \
-         ships (the newest is 1.26.60), so no target can check its blocks. Fix: save it from \
-         1.26.60 or older, or import it with a newer cairn"
+         ships (the newest is 1.26.70), so no target can check its blocks. Fix: save it from \
+         1.26.70 or older, or import it with a newer cairn"
     );
 }
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "namespace": "minecraft",
-  "source": "Every state of every block of each release from 1.13.2 on, run through the 26.3 server's own data fixer from that release's DataVersion to the next release's; each row is at the DataVersion whose fixer makes the change. The release lists are the server's `--reports` at 1.13.2 and misode/mcmeta's `summary` after it.",
+  "source": "Every state of every block of each release from 1.13.2 on, run through the game's own data fixer from that release's DataVersion to the next release's, up to 26.4.1; each row is at the DataVersion whose fixer makes the change. The release lists are the server's `--reports` at 1.13.2 and misode/mcmeta's `summary` after it.",
   "since": 1519,
   "rows": [
     {

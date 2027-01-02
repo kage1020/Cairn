@@ -119,6 +119,13 @@
         "reason": "this Bedrock version's state map writes every jigsaw facing down"
       }
     ],
+    "playlist_mode": [
+      {
+        "java": ["jukebox"],
+        "kind": "derived",
+        "reason": "Bedrock works out whether a jukebox plays a container's discs from the block above it"
+      }
+    ],
     "power": [
       {
         "java": ["calibrated_sculk_sensor", "sculk_sensor", "target"],

@@ -208,7 +208,7 @@ fn the_offset_is_written_as_the_files_offset() {
 #[test]
 fn the_data_version_is_the_targets() {
     let array = array_of("probe", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
-    let versions: Vec<(&str, Tag)> = ["1.20.4", "1.21", "1.21.4", "26.3"]
+    let versions: Vec<(&str, Tag)> = ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"]
         .into_iter()
         .map(|version| {
             let schematic = written_schematic(struct_file(&array), &target(version));
@@ -222,6 +222,7 @@ fn the_data_version_is_the_targets() {
             ("1.21", Tag::Int(3953)),
             ("1.21.4", Tag::Int(4189)),
             ("26.3", Tag::Int(5023)),
+            ("26.4.1", Tag::Int(5141)),
         ]
     );
 }

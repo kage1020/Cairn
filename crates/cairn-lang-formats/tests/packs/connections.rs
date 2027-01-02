@@ -72,7 +72,7 @@ fn a_java_target_reads_the_connecting_blocks_its_version_declares() {
 
 #[test]
 fn the_tuff_walls_behind_1_20_4s_experiment_are_walls_there_too() {
-    for version in ["1.20.4", "1.21", "1.21.4", "26.3"] {
+    for version in ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"] {
         assert_eq!(
             joins(Edition::Java, Some(version), &state("tuff_wall", &[])),
             Some(kind(JoinKind::Wall)),
