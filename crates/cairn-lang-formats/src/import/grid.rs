@@ -31,6 +31,53 @@ pub(super) fn java_grid(volume: &BlockVolume, view: &PackView<'_>) -> BlockGrid 
         .expect("a block volume's voxels fill its extents and index its palette")
 }
 
+/// `grid` with a structure void at each cell `voids` sets, a mask left empty when it sets none.
+///
+/// # Errors
+///
+/// [`GridPaletteTooLarge`] when the structure void takes an entry past what a palette holds.
+pub(super) fn with_voids(
+    grid: BlockGrid,
+    voids: &[bool],
+) -> Result<BlockGrid, GridPaletteTooLarge> {
+    if !voids.contains(&true) {
+        return Ok(grid);
+    }
+    let mut palette = grid.palette().to_vec();
+    let void = push_entry(&mut palette, void_entry())?;
+    let voxels = grid
+        .voxels()
+        .iter()
+        .zip(voids)
+        .map(|(voxel, set)| if *set { void } else { *voxel })
+        .collect();
+    Ok(BlockGrid::new(grid.dims(), palette, voxels)
+        .expect("the grid's voxels fill its extents and index its palette"))
+}
+
+/// The entry of a cell the file leaves as the world has it.
+fn void_entry() -> GridEntry {
+    GridEntry::exact(BlockState::bare(BlockState::STRUCTURE_VOID_ID))
+}
+
+/// Push `entry` onto `palette`, returning its slot.
+///
+/// # Errors
+///
+/// [`GridPaletteTooLarge`] when `palette` is full.
+fn push_entry(
+    palette: &mut Vec<GridEntry>,
+    entry: GridEntry,
+) -> Result<PaletteIndex, GridPaletteTooLarge> {
+    let slot = u16::try_from(palette.len())
+        .ok()
+        .filter(|_| palette.len() < PALETTE_CAPACITY)
+        .map(PaletteIndex)
+        .ok_or(GridPaletteTooLarge)?;
+    palette.push(entry);
+    Ok(slot)
+}
+
 /// The value `view`'s target builds for each connection state an entry of the block `id` leaves out.
 fn connection_defaults(id: &str, view: &PackView<'_>) -> IndexMap<String, String> {
     let Some(defaults) = view.default_state(id) else {
@@ -65,8 +112,6 @@ pub(super) struct BedrockLosses {
     pub(super) flooded: usize,
     /// Each block the second layer holds that is not water, with its cells.
     pub(super) layered: Vec<(String, usize)>,
-    /// Per cell, whether its first layer holds a structure void; empty when none does.
-    pub(super) voids: Vec<bool>,
 }
 
 /// A `block_palette` entry no canonical state writes, which is written by its id alone.
@@ -130,7 +175,7 @@ pub(super) struct GridPaletteTooLarge;
 ///
 /// # Errors
 ///
-/// [`GridPaletteTooLarge`] when air and the blocks written, each in water and out of it, take more
+/// [`GridPaletteTooLarge`] when air, a structure void and the blocks written, each in water and out of it, take more
 /// entries than a block array's palette holds.
 pub(super) fn bedrock_grid(
     volume: &BedrockVolume,
@@ -148,7 +193,8 @@ pub(super) fn bedrock_grid(
     let mut unspelled: IndexMap<String, Unspelled> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
     let (mut dried, mut flooded) = (0, 0);
-    let (mut voids, mut void_water): (Vec<bool>, Vec<bool>) = (Vec::new(), Vec::new());
+    let mut void: Option<PaletteIndex> = None;
+    let mut void_water = Vec::new();
     let cells = volume.blocks().len();
     let mut voxels = Vec::with_capacity(cells);
     for (cell, (block, liquid)) in volume.blocks().iter().zip(volume.liquids()).enumerate() {
@@ -158,11 +204,14 @@ pub(super) fn bedrock_grid(
             *layered.entry(liquid.name.clone()).or_default() += 1;
         }
         let Some(block) = block else {
-            mark(&mut voids, cells, cell);
             if water {
                 mark(&mut void_water, cells, cell);
             }
-            voxels.push(PaletteIndex::AIR);
+            let slot = match void {
+                Some(slot) => slot,
+                None => *void.insert(push_entry(&mut palette, void_entry())?),
+            };
+            voxels.push(slot);
             continue;
         };
         let at = usize::from(block.0);
@@ -195,12 +244,7 @@ pub(super) fn bedrock_grid(
             let slot = if let Some(slot) = written.get(&key) {
                 *slot
             } else {
-                let slot = u16::try_from(palette.len())
-                    .ok()
-                    .filter(|_| palette.len() < PALETTE_CAPACITY)
-                    .map(PaletteIndex)
-                    .ok_or(GridPaletteTooLarge)?;
-                palette.push(grid_entry);
+                let slot = push_entry(&mut palette, grid_entry)?;
                 written.insert(key, slot);
                 slot
             };
@@ -224,7 +268,6 @@ pub(super) fn bedrock_grid(
             void_water,
             flooded,
             layered: layered.into_iter().collect(),
-            voids,
         },
     })
 }
