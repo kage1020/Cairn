@@ -1,5 +1,6 @@
 ---
 title: "13. Evaluation Framework"
+description: "How a model's Cairn is measured: the prompt set, the metrics, and the rule a language change is held to."
 ---
 
 The spec improves by measurement, not taste, using a headless geometry simulator that does not
@@ -154,11 +155,11 @@ the harness built that binary from its checkout, the `compiler_commit` it was bu
 `-dirty` when tracked files had uncommitted changes, so two runs of one release still tell their
 compilers apart. The `backend` is `api` for the Messages API, or `replay` for replies written down
 before, whose `model` is only the name the run was given. `prompt_set` is the sha256 of the prompts
-and the fixed messages the harness sends, and `spec_pages` the sha256 of the spec pages the system
-prompt carries. The record then holds the metrics of [§13.1](#131-primary-metrics), the requests the
-run made and the tokens they used, and each prompt's outcome: every attempt's reply, verdict,
-diagnostics and the answer it drew, and the program it converged on with that program's DSL tokens,
-blocks and, for an edit prompt, its diffs.
+and the fixed messages the harness sends, and `spec_pages` the sha256 of the pages the system prompt
+carries: the spec's, or the ones the run named in their place. The record then holds the metrics of
+[§13.1](#131-primary-metrics), the requests the run made and the tokens they used, and each prompt's
+outcome: every attempt's reply, verdict, diagnostics and the answer it drew, and the program it
+converged on with that program's DSL tokens, blocks and, for an edit prompt, its diffs.
 
 A run the harness cannot finish, because the model gave no reply or `cairn` failed in a way no
 program explains, stops at that attempt and still writes its record. Its `stopped` names the prompt

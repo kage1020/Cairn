@@ -1,5 +1,6 @@
 ---
 title: "Compatibility Tiers"
+description: "What a release may change: the Stable, Evolving and Internal tiers, and the deprecation window."
 ---
 
 Cairn ships a single release train under [date-based versioning](/spec/#two-version-axes)

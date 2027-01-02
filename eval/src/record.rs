@@ -37,7 +37,8 @@ pub struct RunRecord {
     pub max_tokens: u32,
     /// The sha256 over the harness's instructions and the prompts the run asked.
     pub prompt_set: HashHex,
-    /// The sha256 over the specification pages the system prompt carried.
+    /// The sha256 over the pages the system prompt carried: the specification, or those the run
+    /// named in its place.
     pub spec_pages: HashHex,
     /// The primary metrics over the prompts below.
     pub metrics: Metrics,

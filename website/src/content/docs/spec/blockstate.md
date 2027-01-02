@@ -1,5 +1,6 @@
 ---
 title: "6. Blockstate Model"
+description: "The states the compiler derives, how a line overrides one, and the members whose blocks turn: beams, staircases, chests, beds and signs."
 ---
 
 ## 6.1 Derive by default, promote on override

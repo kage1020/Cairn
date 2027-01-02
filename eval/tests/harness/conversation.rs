@@ -1,7 +1,7 @@
 //! What the model is told, and how a program is read out of its reply.
 
 use eval::conversation::{PREAMBLE, edit_task, extract_program, report, system, task};
-use eval::spec::SpecPages;
+use eval::spec::{SpecPages, UnknownPage};
 
 use crate::common::target;
 
@@ -166,4 +166,19 @@ fn the_system_prompt_carries_every_english_spec_page_and_no_other() {
     assert_eq!(pages.text().matches("<page path=\"/ja/").count(), 0);
     assert!(pages.text().starts_with("<page path=\"/spec/\">\n# "));
     assert_eq!(system(&pages), format!("{PREAMBLE}\n\n{}", pages.text()));
+}
+
+#[test]
+fn the_pages_a_run_names_are_the_only_ones_in_its_system_prompt() {
+    let pages = SpecPages::named(&["authoring"]).expect("this checkout embeds the page");
+    let page = cairn_lang_docs::page("authoring").expect("this checkout embeds the page");
+    assert_eq!(pages.count(), 1);
+    assert_eq!(
+        pages.text(),
+        format!("<page path=\"/authoring/\">\n{}</page>\n", page.document())
+    );
+    assert_eq!(
+        SpecPages::named(&["authoring", "house"]),
+        Err(UnknownPage("house".to_owned()))
+    );
 }

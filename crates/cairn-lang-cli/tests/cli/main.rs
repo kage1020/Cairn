@@ -1,7 +1,9 @@
-//! The `cairn` binary, run as a subprocess against sources on disk.
+//! The `cairn` binary, run as a subprocess against sources on disk, and the pages it carries,
+//! held to what the compiler builds.
 
 mod common;
 
+mod authoring;
 mod check;
 mod compile;
 mod contract;

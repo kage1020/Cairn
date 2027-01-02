@@ -1,5 +1,6 @@
 ---
 title: "2. Design Principles"
+description: The principles every later chapter follows, from separating intent from blockstate on.
 ---
 
 ## P1. Separate intent from blockstate

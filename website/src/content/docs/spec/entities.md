@@ -1,5 +1,6 @@
 ---
 title: "8. Entities"
+description: Paintings, item frames, armor stands, villagers and displays, where an anchor puts them, and the constraint checks.
 ---
 
 ## 8.1 Two tiers

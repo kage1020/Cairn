@@ -1,5 +1,6 @@
 ---
 title: "11. Lint and Constraint Validation"
+description: Every diagnostic code with what raises it, which are errors and which warnings, and how findings are reported.
 ---
 
 The compiler reports warnings and errors with line numbers. Every message MUST carry the

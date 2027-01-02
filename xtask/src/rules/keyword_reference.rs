@@ -26,7 +26,7 @@ const PAGES: [(&str, &str); 2] = [
 ];
 
 /// An entry: the term it nests in, `None` at the top level, and its own name.
-type Entry = (Option<&'static str>, &'static str);
+pub(super) type Entry = (Option<&'static str>, &'static str);
 
 fn check(_repo: &Repo) -> Vec<Finding> {
     let mut findings = Vec::new();
@@ -49,7 +49,7 @@ fn check(_repo: &Repo) -> Vec<Finding> {
 
 /// Every term of `page` whose name is code, with the term it nests in, and how many times the
 /// page defines it there.
-fn entries(page: &Page) -> BTreeMap<Entry, usize> {
+pub(super) fn entries(page: &Page) -> BTreeMap<Entry, usize> {
     let mut counted = BTreeMap::new();
     for title in page
         .titles()

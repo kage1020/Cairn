@@ -1,5 +1,6 @@
 //! The rules `cargo xtask lint` runs, and the finding each one reports.
 
+mod authoring_lists;
 mod bedrock_conductors;
 mod circuit_advice;
 mod comment_length;
@@ -12,6 +13,7 @@ mod internal_tier;
 mod keyword_reference;
 mod logic_highlights;
 mod manifest;
+mod member_table;
 mod module_cycles;
 mod parity_fixtures;
 mod readme;
@@ -50,6 +52,8 @@ pub const RULES: &[Rule] = &[
     diagnostic_catalog::RULE,
     tier_1_tokens::RULE,
     keyword_reference::RULE,
+    member_table::RULE,
+    authoring_lists::RULE,
     grammar_fields::RULE,
     editor_keywords::RULE,
     editor_indent::RULE,

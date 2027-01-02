@@ -1,5 +1,6 @@
 ---
 title: "3. Architecture"
+description: The layers a source is compiled through, from the intent DSL to the block array every format is written from.
 ---
 
 ```

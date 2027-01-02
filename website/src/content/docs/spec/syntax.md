@@ -1,5 +1,6 @@
 ---
 title: "5. Syntax"
+description: Lines, literals, nesting and selectors, and the keyword reference with every member and key.
 ---
 
 ## 5.1 Lexical

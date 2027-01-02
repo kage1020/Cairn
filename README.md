@@ -138,6 +138,7 @@ verified target:           bedrock 1.21.60/block version 18168865, source unchan
 The project's prose lives at <https://cairn.kage1020.com/>. A Japanese translation lives under `/ja/<path>/`.
 
 - [Tutorial](https://cairn.kage1020.com/tutorial/) — the shortest path from install to a structure file in your world.
+- [Write your own house](https://cairn.kage1020.com/authoring/) — every member with its keys, and recipes for storeys, rooms, furniture and lights, on one page.
 - [Examples](examples/) — whole builds such as `farmhouse`, `manor`, `vault` and `farmstead`, the tutorial's `cottage`, `themed-tower`, `bungalow`, `redstone-door` and `village`, and the smaller files that cover one member each.
 - [Specification](https://cairn.kage1020.com/spec/) — the normative reference, with a [glossary](https://cairn.kage1020.com/spec/glossary/) that cuts across all of it.
 - [Developer Guide](https://cairn.kage1020.com/development/) — workspace layout, dependency rules, build/test/lint commands.

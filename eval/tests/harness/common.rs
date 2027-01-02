@@ -13,6 +13,7 @@ use eval::model::replay::Replay;
 use eval::prompts::PromptSet;
 use eval::record::{Backend, RunRecord};
 use eval::run::{Settings, run};
+use eval::spec::SpecPages;
 
 /// The model id the tests' runs name.
 pub const MODEL: &str = "replay-placeholder";
@@ -175,6 +176,7 @@ pub fn settings() -> Settings {
         model: MODEL.to_owned(),
         backend: Backend::Replay,
         max_tokens: 16000,
+        pages: SpecPages::embedded(),
     }
 }
 

@@ -1,5 +1,6 @@
 ---
 title: "10. Versioning and Edition Strategy"
+description: "How one source builds for Java and Bedrock and for each Minecraft version: registry packs, `@requires`, edition guards and the lockfile."
 ---
 
 ## 10.1 The target is a compile-time parameter

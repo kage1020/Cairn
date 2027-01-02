@@ -1,5 +1,6 @@
 ---
 title: "14. Redstone (logic circuits)"
+description: "Redstone as a signal graph: sensors, logic, actuators, assertions, and the circuit laid under the floor."
 ---
 
 Cairn describes redstone at the **logic level**. You declare a signal graph; the compiler
