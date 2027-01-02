@@ -594,9 +594,9 @@ first: `window@front[0]`, or `level[1].window@front[0]` for a window under a `le
 
   A value these steps cannot read as a whole number sorts after every number: an `offset=`, `y=`,
   `from=` or `to=` of another kind, an `at=` that is no door anchor, wall or cell, such as the
-  number [§5.4](#54-selectors) reserves, and `center` or `right` where the wall has no length to
-  measure, on a line that names no `front`, `back`, `left` or `right` or in a `def` with no
-  `size=`.
+  number [§5.4](#54-selectors) reserves, `left` or `right` on a wall shorter than 3, which has no
+  column for it, and `center` or `right` where the wall has no length to measure, on a line that
+  names no `front`, `back`, `left` or `right` or in a `def` with no `size=`.
 
   Members that stand in the same place are ordered by what their lines write other than `id=`,
   `class=` and a `[selector]`. Their `key=value` pairs come first, sorted by key and compared pair

@@ -4,7 +4,9 @@
 use crate::ast::{Value, ValueKind};
 use crate::edition::Edition;
 
-use super::{AddressSegment, Member, MemberAddress, Size, ValueWithSpan, patched_actuator};
+use super::{
+    AddressSegment, DoorAnchor, Member, MemberAddress, Size, ValueWithSpan, patched_actuator,
+};
 
 /// One coordinate of a [`Position`]; a value the line writes in a shape no step reads sorts last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -162,16 +164,18 @@ fn column(member: &Member, side: Option<&str>, footprint: Option<&Size>) -> Coor
 /// The column a door anchor stands in on `side`, as `spec/syntax` "Selectors" places it.
 fn anchor_column(anchor: &str, side: Option<&str>, footprint: Option<&Size>) -> Coordinate {
     let length = match (side, footprint) {
-        (Some("front" | "back"), Some(footprint)) => Some(u64::from(footprint.w.get())),
-        (Some("left" | "right"), Some(footprint)) => Some(u64::from(footprint.h.get())),
+        (Some("front" | "back"), Some(footprint)) => Some(footprint.w.get()),
+        (Some("left" | "right"), Some(footprint)) => Some(footprint.h.get()),
         _ => None,
     };
-    match (anchor, length) {
-        ("left", _) => Coordinate::Read(0),
-        ("center", Some(length)) => Coordinate::Read(length / 2),
-        ("right", Some(length)) => Coordinate::Read(length - 1),
-        _ => Coordinate::Unread,
-    }
+    let column = match (DoorAnchor::from_word(anchor), length) {
+        (Some(DoorAnchor::Left), None) => Some(1),
+        (Some(anchor), Some(length)) => anchor.column(length),
+        _ => None,
+    };
+    column.map_or(Coordinate::Unread, |column| {
+        Coordinate::Read(u64::from(column))
+    })
 }
 
 /// The corners of the cell a coordinate `at=` names, or else of the box `from=` and `to=` span,

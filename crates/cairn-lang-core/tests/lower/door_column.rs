@@ -324,11 +324,6 @@ fn a_numbered_at_is_told_the_key_that_names_its_column() {
         ("9x7", 8, format!("{ANCHORS}; {NINE}")),
         ("9x7", 12, format!("{ANCHORS}; {NINE}")),
         (
-            "2x7",
-            1,
-            format!("{ANCHORS}; the wall is 2 long, so no column lies between its corners"),
-        ),
-        (
             "3x7",
             1,
             format!(
@@ -347,6 +342,44 @@ fn a_numbered_at_is_told_the_key_that_names_its_column() {
             "{size} {member}",
         );
     }
+}
+
+#[test]
+fn a_wall_with_no_column_between_its_corners_offers_the_centre_alone() {
+    for (size, line, primary) in [
+        (
+            "2x7",
+            "at=1",
+            "has `at=1`, which is not one of center, left, right",
+        ),
+        (
+            "2x7",
+            "at=middle",
+            "has `at=middle`, which is not one of center, left, right",
+        ),
+        ("1x7", "", "has no `at=` or `offset=`"),
+        (
+            "2x7",
+            "at=left offset=1",
+            "names its column twice, with `at=` and with `offset=`",
+        ),
+    ] {
+        let member = format!("door side=front {line}");
+        let (width, _) = size.split_once('x').expect("WxH");
+        assert_eq!(
+            refusal(size, member.trim_end()),
+            (
+                format!("door {primary}"),
+                vec![format!(
+                    "write `at=center` alone: the wall is {width} long, so no column lies between \
+                     its corners for `at=left`, `at=right` or `offset=` to name"
+                )],
+            ),
+            "{size} {member}",
+        );
+    }
+    let centred = lowered(&hut("2x7", "door side=front at=center"));
+    assert_eq!(centred.diagnostics, []);
 }
 
 #[test]

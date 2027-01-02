@@ -1,7 +1,7 @@
 //! Wall-local coordinates for doors and windows, and the arguments that place them on a wall.
 
 use crate::ast::ValueKind;
-use crate::intent::Member;
+use crate::intent::{DoorAnchor, Member};
 
 use super::Dims;
 use super::args::size_value;
@@ -160,13 +160,6 @@ impl Written {
     }
 }
 
-/// The end of a wall, as seen from outside, that a door's `at=` names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum End {
-    Left,
-    Right,
-}
-
 /// Why a door's line names no column of its wall that [`door_column`] can stand it in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum DoorColumnFault {
@@ -177,10 +170,10 @@ pub(super) enum DoorColumnFault {
     /// An `offset=` that is not a non-negative `u32`, worded as [`crate::ast::Value::describe`]
     /// does.
     OffsetMalformed(String),
-    /// An `at=` naming the `end` column between the corners of the `side` wall, whose `length`
-    /// leaves none.
+    /// An `at=` naming, as `anchor`, a column between the corners of the `side` wall, whose
+    /// `length` leaves none.
     NoColumnBetween {
-        end: End,
+        anchor: DoorAnchor,
         side: WallSide,
         length: u32,
     },
@@ -212,10 +205,15 @@ impl DoorColumnFault {
             Self::OffsetMalformed(described) => format!(
                 "has an `offset=` that is {described}, not a non-negative integer that fits in u32"
             ),
-            Self::NoColumnBetween { end, side, length } => {
-                let (anchor, which) = match end {
-                    End::Left => ("left", "first"),
-                    End::Right => ("right", "last"),
+            Self::NoColumnBetween {
+                anchor,
+                side,
+                length,
+            } => {
+                let (anchor, which) = match anchor {
+                    DoorAnchor::Center => ("center", "middle"),
+                    DoorAnchor::Left => ("left", "first"),
+                    DoorAnchor::Right => ("right", "last"),
                 };
                 format!(
                     "has `at={anchor}`, the {which} column between the {} wall's corners, and the \
@@ -247,6 +245,10 @@ impl DoorColumnFault {
     /// The note on that refusal, saying what names a column the door can stand in.
     pub(super) fn fix(&self, length: u32) -> String {
         match self {
+            Self::At(_) | Self::Both if length < 3 => format!(
+                "write `at=center` alone: the wall is {length} long, so no column lies between \
+                 its corners for `at=left`, `at=right` or `offset=` to name"
+            ),
             Self::At(Written::Int(n)) => numbered_at(*n, length),
             Self::At(_) => format!(
                 "name the door's column with `at=center`, `at=left` or `at=right`, or with \
@@ -608,12 +610,17 @@ pub(super) fn door_column(
     length: u32,
 ) -> Result<u32, DoorColumnFault> {
     let Some(written) = member.written("offset") else {
-        return match member.ident_value("at") {
-            Some("center") => Ok(length / 2),
-            Some("left") => end_column(End::Left, side, length),
-            Some("right") => end_column(End::Right, side, length),
-            _ => Err(DoorColumnFault::At(Written::of_ident(member, "at"))),
-        };
+        let anchor = member
+            .ident_value("at")
+            .and_then(DoorAnchor::from_word)
+            .ok_or_else(|| DoorColumnFault::At(Written::of_ident(member, "at")))?;
+        return anchor
+            .column(length)
+            .ok_or(DoorColumnFault::NoColumnBetween {
+                anchor,
+                side,
+                length,
+            });
     };
     if member.written("at").is_some() {
         return Err(DoorColumnFault::Both);
@@ -631,15 +638,6 @@ pub(super) fn door_column(
         Err(DoorColumnFault::Corner { offset, side })
     } else {
         Ok(offset)
-    }
-}
-
-/// The `end` column between the corners of a `side` wall `length` long.
-fn end_column(end: End, side: WallSide, length: u32) -> Result<u32, DoorColumnFault> {
-    match end {
-        _ if length < 3 => Err(DoorColumnFault::NoColumnBetween { end, side, length }),
-        End::Left => Ok(1),
-        End::Right => Ok(length - 2),
     }
 }
 

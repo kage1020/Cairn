@@ -239,12 +239,12 @@ fn a_door_at_a_named_anchor_counts_by_the_column_it_names() {
 #[test]
 fn an_anchor_is_measured_along_the_wall_it_stands_on() {
     // `center` on the 8-wide front is column 4, past the door at 3. On the 7-deep left wall it is
-    // column 3 and `right` column 6, level with the doors there, and an anchor's line sorts first
+    // column 3 and `right` column 5, level with the doors there, and an anchor's line sorts first
     // by what it writes.
     let src = "struct s size=8x7\n  \
                door side=front at=center\n  \
                door side=front offset=3\n  \
-               door side=left offset=6\n  \
+               door side=left offset=5\n  \
                door side=left at=right\n  \
                door side=left offset=3\n  \
                door side=left at=center\n";
@@ -253,10 +253,42 @@ fn an_anchor_is_measured_along_the_wall_it_stands_on() {
         pairs(&[
             ("door side=front at=center", "door@front[1]"),
             ("door side=front offset=3", "door@front[0]"),
-            ("door side=left offset=6", "door@left[3]"),
+            ("door side=left offset=5", "door@left[3]"),
             ("door side=left at=right", "door@left[2]"),
             ("door side=left offset=3", "door@left[1]"),
             ("door side=left at=center", "door@left[0]"),
+        ]),
+    );
+}
+
+#[test]
+fn an_end_anchor_counts_at_the_column_beside_the_corner() {
+    let src = "struct s size=9x7\n  \
+               door side=front offset=7\n  \
+               door side=front at=right\n  \
+               door side=front at=left\n  \
+               door side=front offset=0\n";
+    assert_eq!(
+        addresses(src),
+        pairs(&[
+            ("door side=front offset=7", "door@front[3]"),
+            ("door side=front at=right", "door@front[2]"),
+            ("door side=front at=left", "door@front[1]"),
+            ("door side=front offset=0", "door@front[0]"),
+        ]),
+    );
+}
+
+#[test]
+fn an_end_anchor_on_a_wall_with_no_column_between_its_corners_sorts_last() {
+    let src = "struct s size=2x7\n  \
+               door side=front at=left\n  \
+               door side=front at=center\n";
+    assert_eq!(
+        addresses(src),
+        pairs(&[
+            ("door side=front at=left", "door@front[1]"),
+            ("door side=front at=center", "door@front[0]"),
         ]),
     );
 }
