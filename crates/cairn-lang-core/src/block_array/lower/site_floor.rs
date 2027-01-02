@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::error::Span;
 use crate::ids::SiteName;
 
+use crate::block_array::geometry::Bbox;
 use crate::block_array::wall_column::WallColumn;
 use crate::block_array::{BlockArray, Dims, Footprint, PaletteIndex, Placement};
 
@@ -32,6 +33,8 @@ pub(super) struct PlacedBody {
     pub(super) cut: HashSet<Span>,
     /// The `def`'s `size=`: the outer face of its walls, centred in the array's overhang ring.
     pub(super) footprint: Footprint,
+    /// The box each entity of its body is declared to stand in, in the array's cells.
+    pub(super) entity_boxes: Vec<Bbox>,
     /// Whether the constraint checks judged its body.
     pub(super) judged: bool,
 }
@@ -83,9 +86,11 @@ impl FloorOwner {
 pub(super) enum Holding {
     /// A block, as an index into its palette.
     Block(PaletteIndex),
+    /// An entity and no block, in the overhang ring round its footprint.
+    Entity,
     /// No block, inside its footprint.
     Room,
-    /// No block, in the overhang ring round its footprint, where its own ports stand.
+    /// Nothing, in the overhang ring round its footprint, where its own ports stand.
     Eaves,
 }
 
@@ -113,6 +118,7 @@ pub(super) fn collect_floor_cells(
         let PlacedBody {
             placement,
             footprint,
+            entity_boxes,
             ..
         } = body;
         if placement.site != *site {
@@ -150,6 +156,8 @@ pub(super) fn collect_floor_cells(
                     Holding::Block(voxel)
                 } else if encloses(x, z) {
                     Holding::Room
+                } else if entity_boxes.iter().any(|held| held.contains((x, row, z))) {
+                    Holding::Entity
                 } else {
                     Holding::Eaves
                 };

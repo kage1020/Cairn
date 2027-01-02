@@ -4,10 +4,10 @@
 use std::collections::HashSet;
 
 use cairn_lang_core::block_array::{BlockArray, BlockArrayIr};
-use cairn_lang_core::check::Severity;
+use cairn_lang_core::check::{DiagnosticCode, Severity};
 
 use crate::common::{
-    bin, blocks_where, findings, layer, lowered, only_structure, read_example, state_at,
+    bin, blocks_where, findings, layer, lowered, notes, only_structure, read_example, state_at,
 };
 
 /// The cells of `array` left as the world has them, as `(x, y, z)`.
@@ -113,4 +113,48 @@ fn a_strip_under_the_eaves_of_the_placements_it_joins_stands_in_cells_they_leave
         }
     }
     assert_eq!(under_eaves.len(), 26);
+}
+
+/// Two cottages joined front door to front door, each with a villager outside its front wall at
+/// column `offset`; the door is in column 4.
+fn greeted(offset: u32) -> String {
+    format!(
+        "theme t:\n  slot w -> @stone\n  slot r -> @oak_stairs\n\ndef home size=9x7:\n  \
+         floor mat_slot=w\n  walls mat_slot=w height=4\n  door id=entry side=front at=center\n  \
+         roof kind=gable mat_slot=r overhang=1\n  villager id=v at=front.outside offset={offset}\n\n\
+         site s:\n  place id=a use=home theme=t at=origin\n  \
+         place id=b use=home theme=t east_of=a gap=4\n  connect a.entry to b.entry path=@cobblestone\n"
+    )
+}
+
+#[test]
+fn a_strip_goes_round_the_cell_an_entity_stands_in_under_the_eaves() {
+    let source = greeted(5);
+    let out = lowered(&source);
+    assert_eq!(findings(&source, &out), []);
+    let (key, walkway) = out.walkways.first().expect("one walkway");
+    assert_eq!(walkway.origin, (5, 0, 8));
+    // The villagers stand in columns 1 and 16 of the strip's first row.
+    assert_eq!(
+        layer(&out.structures[key.as_str()], 0),
+        ["#______________#", "################"],
+    );
+}
+
+#[test]
+fn a_port_an_entity_stands_at_is_told_to_move_one_of_them() {
+    let source = greeted(4);
+    let out = lowered(&source);
+    let [blocked] = &out.diagnostics[..] else {
+        panic!("{:#?}", out.diagnostics);
+    };
+    assert_eq!(blocked.code, DiagnosticCode::WalkwayBlocked);
+    assert_eq!(
+        notes(blocked),
+        [
+            "port `a.entry` sits on the cell an entity of its own placement `a` stands in; move \
+          that entity or the door/window; port `b.entry` sits on the cell an entity of its own \
+          placement `b` stands in; move that entity or the door/window"
+        ],
+    );
 }

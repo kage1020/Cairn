@@ -844,17 +844,12 @@ fn what_no_raw_member_writes_is_reported_lost() {
     assert!(import.transliteration.source.ends_with(
         "struct shed size=4x1\n  \
            raw_block mat=minecraft:stone at=0,0,0 origin=imported\n  \
+           raw_block mat=minecraft:structure_void at=1,0,0 origin=imported\n  \
            raw_fill mat=minecraft:dirt from=2,0,0 to=3,0,0 origin=imported\n"
     ));
     assert_eq!(
         import.decoded.losses[1..],
         [
-            loss(
-                "shed",
-                LossKind::StructureVoids,
-                "1 cell holds a structure void, which a placement leaves as the world has it, \
-                 and the import writes air there, which a placement clears"
-            ),
             loss(
                 "shed",
                 LossKind::Unspelled,
@@ -1051,20 +1046,12 @@ fn water_over_a_structure_void_is_reported_lost() {
     let import = imported(&root, "pool.mcstructure");
     assert_eq!(
         import.decoded.losses[1..],
-        [
-            loss(
-                "pool",
-                LossKind::StructureVoids,
-                "1 cell holds a structure void, which a placement leaves as the world has it, \
-                 and the import writes air there, which a placement clears"
-            ),
-            loss(
-                "pool",
-                LossKind::VoidWater,
-                "water stands over a structure void at 1 cell, which the import writes as air; \
-                 the water is not written"
-            ),
-        ]
+        [loss(
+            "pool",
+            LossKind::VoidWater,
+            "water stands over a structure void at 1 cell, which the import writes as the \
+                 void alone; the water is not written"
+        ),]
     );
 }
 
@@ -1151,7 +1138,7 @@ fn a_chunk_of_air_reports_itself_unwritten_after_its_bodys_position_data_and_the
 }
 
 #[test]
-fn the_voids_and_void_water_of_a_chunk_left_out_are_not_reported_as_written_air() {
+fn the_void_water_of_a_chunk_left_out_is_not_reported_as_a_loss_of_its_own() {
     let mut root = gapped_row("gap");
     let palette = block_palette(&mut root);
     palette.push(water_entry("1.21.60"));
@@ -1168,15 +1155,9 @@ fn the_voids_and_void_water_of_a_chunk_left_out_are_not_reported_as_written_air(
         [
             loss(
                 "gap",
-                LossKind::StructureVoids,
-                "1 cell holds a structure void, which a placement leaves as the world has it, \
-                 and the import writes air there, which a placement clears"
-            ),
-            loss(
-                "gap",
                 LossKind::VoidWater,
-                "water stands over a structure void at 1 cell, which the import writes as air; \
-                 the water is not written"
+                "water stands over a structure void at 1 cell, which the import writes as the \
+                 void alone; the water is not written"
             ),
             loss(
                 "gap",
@@ -1331,7 +1312,8 @@ fn blocks_past_what_a_palette_holds_once_air_is_added_are_refused() {
     );
     assert_eq!(
         error.to_string(),
-        "the structure's blocks, with air and each block standing in water told apart, take more \
-         than the 65536 palette entries a block array holds. Fix: save it as smaller structures"
+        "the structure's blocks, with air, a structure void and each block standing in water told \
+         apart, take more than the 65536 palette entries a block array holds. Fix: save it as \
+         smaller structures"
     );
 }
