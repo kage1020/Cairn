@@ -23,7 +23,7 @@ use crate::common::{
 /// A 5x5 room with a sign on the inside of its front wall at (2, 1, 3) and a blue bed against its
 /// back wall, its head at (2, 1, 1) and its foot at (2, 1, 2).
 const ROOM: &str = "theme t:\n  slot wall -> @cobblestone\n  slot sheet -> @bed.blue\n\n\
-                    struct s size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  \
+                    struct s size=5x5\n  walls mat_slot=wall height=3\n  \
                     sign at=inside.front offset=2 y=1 text=[\"The\", \"Inn\"] back=\"Closed\" \
                     glowing=true\n  bed at=inside.back offset=2 y=1 mat_slot=sheet\n";
 

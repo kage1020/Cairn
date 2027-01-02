@@ -1562,12 +1562,12 @@ distance, and `at=origin` is anchored absolutely and does not, so `at=origin gap
 silent drop ([§9.3.2](/spec/components-editing-sites/#932-origin-selectors)).
 
 A key that names another member is routed past where its struct does not hold that member for it.
-`walls to_roof=true` is the case: the walls rise to a roof, so on `walls` that end below the wall
-top, where another course and no roof is over them, and in a struct that writes no `roof`, the
-walls are built as they are without the key
-([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)). A struct whose `roof` is
-written and draws nothing raises no finding here: that roof's refusal or deferral is the whole
-repair, and the walls rise once it draws.
+`walls to_roof=` is the case: the walls rise to a roof, so on `walls` that end below the wall top,
+where another course and no roof is over them, and in a struct that writes no `roof`, the walls are
+built as they are without the key ([Compilation Model
+§4.3](/spec/compilation/#43-gable-roof-voxel-rules)). A struct whose `roof` is written and draws
+nothing raises no finding here: that roof's refusal or deferral is the whole repair, and the walls
+rise once it draws.
 
 Where the **selector** names no rule at all (a value the dispatch does not know, or nothing written
 on an axis with no absent arm), no finding is raised here: that member lowers to nothing and its

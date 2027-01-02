@@ -40,7 +40,7 @@ use super::repeat::{Repeats, is_imported};
 use super::rows::{Ground, Raising, Reach, highest, reaches};
 use super::sizing::{Raisers, Seat, Volume, columns, painting_walls, walls_rise_to_roof};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
-use super::written::{OwnRows, Written, written_members};
+use super::written::{OwnRows, Written, height_value, written_members};
 
 /// What every body of one run is lowered against.
 #[derive(Clone, Copy)]
@@ -215,6 +215,7 @@ fn painted_body<'a>(
             interior_w,
             interior_h,
             seat,
+            seated_on: volume.seat.map(|seat| seat.member),
             rise: volume.raisers.rise(),
             wall_column: WallColumn::from_walls(painting_walls.iter().copied()),
             painting_walls: painting_walls.clone(),
@@ -402,6 +403,14 @@ fn report_phase_conflicts(
                 voxels: contested.values().sum(),
                 blocks_differ: contested.keys().any(|(before, after)| before != after),
                 split: split_doors.all.contains(overridden) || split_beds.contains(overridden),
+                under_the_roof: canvas
+                    .met_up_to
+                    .get(&(*overridden, *overriding))
+                    .is_some_and(|&row| {
+                        [overridden, overriding]
+                            .into_iter()
+                            .any(|index| risen_to(flattened[*index as usize], row))
+                    }),
             },
         ));
     }
@@ -424,6 +433,12 @@ fn report_phase_conflicts(
             ));
         }
     }
+}
+
+/// Whether `member`, after its level's `y` offset, is `walls` whose `height=` rows end below `row`.
+fn risen_to((y_offset, member): (u32, &Member), row: u32) -> bool {
+    matches!(member.role, MemberRole::Walls)
+        && height_value(member).is_some_and(|height| row > y_offset.saturating_add(height))
 }
 
 /// The `door` members a body's phases left holding one of their two cells.
@@ -790,6 +805,8 @@ struct Contested {
     blocks_differ: bool,
     /// Whether the overwritten member, a door or a bed, is left with one of its two blocks.
     split: bool,
+    /// Whether one of the two is `walls`, met on a row they gain under the roof.
+    under_the_roof: bool,
 }
 
 /// Two members of one phase wrote the same cell to different blocks, or to one block with
@@ -803,6 +820,7 @@ fn diag_phase_conflict(
         voxels,
         blocks_differ,
         split,
+        under_the_roof,
     } = contested;
     let cell = if voxels == 1 { "voxel" } else { "voxels" };
     let kept = if blocks_differ {
@@ -822,6 +840,14 @@ fn diag_phase_conflict(
                 "the `{keyword}` is left with one of its two blocks, and the game removes a \
                  {keyword} block whose other half is missing"
             ),
+        });
+    }
+    if under_the_roof {
+        notes.push(DiagnosticNote {
+            span: None,
+            message: "the `walls` rise past their `height=` rows to the roof over them; write \
+                      `to_roof=false` on them to build what stands there by hand"
+                .to_owned(),
         });
     }
     notes.extend([

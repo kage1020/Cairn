@@ -151,7 +151,9 @@ Themes](/spec/materials-themes/#selector-bindings)). A column a roof seats on ga
 nothing is gained under a `flat` roof, or under a `hip` with no overhang.
 
 `walls to_roof=false` ends the walls at their `height=` rows and leaves air above them. Past an
-overhang of 1 that air is open to the outside on every side, a hip's included.
+overhang of 1 that air is open to the outside on every side, a hip's included. A gable end built by
+hand with a `fill` stands on those rows, so its `walls` say `to_roof=false`: without it the two
+contest the cells, and `W_PHASE_CONFLICT` names the key.
 
 The rows gained are cells the walls fill and nothing else of theirs. The wall top stays the last of
 the `height=` rows: a roof seats on it, a `beam` at `<side>.top` lies on it, and the volume is the
@@ -161,11 +163,12 @@ it is without them ([Syntax §5.4](/spec/syntax/#54-selectors)).
 
 The `walls` that rise are the ones whose top row is the wall top, in a struct that writes a `roof`.
 `to_roof=true` says so on the line and builds what a line without the key builds. On `walls` that
-end below the wall top, and in a struct that writes no `roof`, no row is gained, and a
-`to_roof=true` is reported as `W_IGNORED_ARGUMENT` ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
-Under a roof that is written and draws nothing no row is gained either, and that roof's own finding
-is the only one. A value that is not `true` or `false` is unreadable: the walls are built as they
-are without the key, and the value is reported as `W_IGNORED_ARGUMENT`.
+end below the wall top, and in a struct that writes no `roof`, no row is gained whatever the key
+says, and a `to_roof=` of either value is reported as `W_IGNORED_ARGUMENT` ([Lint
+§11.3](/spec/lint/#113-error-vs-warning)). Under a roof that is written and draws nothing no row is
+gained either, and that roof's own finding is the only one. A value that is not `true` or `false` is
+unreadable: the walls are built as they are without the key, and the value is reported as
+`W_IGNORED_ARGUMENT`.
 
 **Stair orientation.** Slope rows are `half=bottom, shape=straight` with `facing` pointed at the
 ridge: `south` on the `-z` slope and `north` on the `+z` slope for an x-axis ridge, `east` / `west`

@@ -12,9 +12,7 @@ const THEME: &str = "theme t:\n  \
 
 /// [`THEME`] and a struct of `size` with walls up to row 3, `lines` after them.
 fn walled(size: &str, lines: &str) -> String {
-    format!(
-        "{THEME}struct s size={size}\n  walls mat_slot=wall height=3 to_roof=false\n  {lines}\n"
-    )
+    format!("{THEME}struct s size={size}\n  walls mat_slot=wall height=3\n  {lines}\n")
 }
 
 /// Each finding of `found` without its notes.

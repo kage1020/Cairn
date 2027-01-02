@@ -26,7 +26,7 @@ const PRELUDE: &str = "theme t:\n  \
                        slot deck -> @oak_planks\n  \
                        slot plate -> @stone_pressure_plate\n\n\
                        struct t size=9x7\n  \
-                       walls mat_slot=wall height=3 to_roof=false\n";
+                       walls mat_slot=wall height=3\n";
 
 fn source(body: &str) -> String {
     format!("{PRELUDE}{body}")
@@ -80,7 +80,7 @@ fn a_deferred_roof_under_a_lower_level_does_not_inflate_the_volume() {
 
 #[test]
 fn a_roof_under_the_highest_level_builds_what_the_same_roof_in_the_body_builds() {
-    let walls = "level id=upper y=4\n    walls mat_slot=wall height=2 to_roof=false\n";
+    let walls = "level id=upper y=4\n    walls mat_slot=wall height=2\n";
     let roof = "roof kind=gable mat_slot=roof overhang=1\n";
     let nested = lowered(&source(&format!("\n  {walls}    {roof}")));
     let direct = lowered(&source(&format!("  {roof}\n  {walls}")));
@@ -177,10 +177,12 @@ fn a_floor_on_a_row_the_roof_takes_whole_is_refused() {
 fn an_attic_floor_stops_at_the_slopes_of_the_roof_and_at_the_walls_carried_up_to_it() {
     let attic = "  roof kind=gable mat_slot=roof\n\n  level id=attic y=5\n    \
                  floor mat_slot=deck\n";
-    let open = source(attic);
-    let carried = open.replace("to_roof=false", "to_roof=true");
-    for (src, gable_end) in [(open, "+++++++++"), (carried, "#+++++++#")] {
-        let ir = lowered(&src);
+    for (key, gable_end) in [
+        (" to_roof=false", "+++++++++"),
+        (" to_roof=true", "#+++++++#"),
+        ("", "#+++++++#"),
+    ] {
+        let ir = lowered(&source(attic).replace("height=3", &format!("height=3{key}")));
         assert_eq!(defer_reasons(&ir), Vec::<String>::new());
         let eave = "sssssssss";
         assert_eq!(
@@ -234,7 +236,7 @@ fn a_raised_level_still_paints_the_roles_that_have_a_lowering_at_an_offset() {
     let ir = lowered(&source(
         "  roof kind=gable mat_slot=roof overhang=1\n\n  \
          level id=upper y=4\n    \
-         walls mat_slot=wall height=2 to_roof=false\n    \
+         walls mat_slot=wall height=2\n    \
          window side=front y=1 offset=2 size=2x2 mat_slot=deck\n    \
          stair kind=stairs mat_slot=roof side=back half=top facing=out\n",
     ));
