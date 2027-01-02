@@ -3,13 +3,13 @@ title: "チュートリアル"
 description: 1 棟のコテージから始めて、テーマ付きの塔、いくつかの部屋に分けた家、レッドストーン仕掛けの門番小屋、村へと進みます。
 ---
 
-[サンプル](/ja/examples/)を 1 つずつ順にたどり、考え方を 1 つずつ紹介します。各節は前の節の内容を前提にしているので、上から順に読んでください。
+1 棟のコテージから村まで、考え方を 1 つずつ加えながら建てていきます。上から順に読んでください。先に [`cairn` をインストール](/ja/install/)しておきます。コードを[プレイグラウンド](/ja/playground/)に貼り付けても試せます。
 
-> このページの `cairn compile` は、現在のコンパイラで実行できます。
+コードはどれも、それだけで完結した 1 つのファイルです。示した名前で好きなフォルダに保存し、そのフォルダで、コードの下のコマンドを実行してください。
 
 ## 1. コテージを建てる
 
-[`cottage.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cottage.crn) は、これだけで完結した Cairn のビルドです。
+`cottage.crn` という名前で保存します。
 
 ```
 @cairn 2026.06
@@ -29,20 +29,27 @@ struct cottage size=9x7
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
-どちらのエディション向けにもコンパイルできます。
+遊んでいる Minecraft に合わせてコンパイルします。`--target` はそのバージョンです。Cairn が対応するバージョンは `cairn info cottage.crn` が一覧にします。
 
 ```sh
-cairn compile examples/cottage.crn --edition java    --target 1.21.4
-cairn compile examples/cottage.crn --edition bedrock --target 1.21.40
+cairn compile cottage.crn --edition java    --target 1.21.4
+cairn compile cottage.crn --edition bedrock --target 1.21.60
 ```
 
-`cairn install` で、Java のビルドを 1.21.4 で保存したワールドに入れます。そのワールドで `/place template minecraft:cottage` を実行すると建ちます。
+1 行目は Java が読み込む `cottage.nbt` を、2 行目は Bedrock が読み込む `cottage.mcstructure` を書き出します。どちらも、ゲームに入れる手順は[ワールドに置く](/ja/worlds/)にあります。Java なら、ワールドのフォルダを指定してもう 1 つコマンドを実行し、ゲームの中で `/place template minecraft:cottage` を実行するだけです。
 
 ```sh
-cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
+cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
 ```
 
-別のリリースで保存したワールドには、`cairn install` はファイルを入れず、当てはまるターゲットがあれば再コンパイルに使う `--target` を示します ([バージョンとエディション](/ja/spec/versioning-editions/#バージョンをまたいだ適用))。
+これは Linux での場所です。Windows では `%APPDATA%\.minecraft\saves`、macOS では `~/Library/Application Support/minecraft/saves` の中にワールドのフォルダがあります。
+
+**書きながら確かめます。** `cairn check` は、どこが間違いで、何なら正しく、どう直せばよいかを知らせます。ファイルは書き出しません。`cairn lower` は、ビルドの各層をターミナルに描きます。
+
+```sh
+cairn check cottage.crn --edition java --target 1.21.4
+cairn lower cottage.crn
+```
 
 **Minecraft のバージョンはソースでは決めません。** バージョンは `--target` で指定し、`--edition` も必ず一緒に指定します。ソースに書けるのは、ターゲットが満たすべき下限を示す `@requires`、作者が想定しているバージョンをヒントとして示す `@intended_targets`、このファイルが対象とする言語バージョンを示す `@cairn` です。
 
@@ -58,29 +65,33 @@ cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
 
 ## 2. 抽象マテリアルと階
 
-[`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) は、同じような形に 4 つの考え方を加えます。
+次の塔は、同じような形に 4 つの考え方を加えます。`keep.crn` という名前で保存します。
 
 ```
 theme keep_dark:
   slot floor -> @floor.wood.broadleaf   # 抽象トークン
   slot wall  -> @wall.stone.cobble
-  slot trim  -> @wood.dark
   slot roof  -> @roof.dark_wood
 
 struct keep size=11x9
-  floor  id=base   mat_slot=floor
-  walls  id=shell  mat_slot=wall height=5
-  roof   id=roof   kind=gable mat_slot=roof overhang=1
+  floor  mat_slot=floor
+  walls  mat_slot=wall height=5
+  roof   kind=gable mat_slot=roof overhang=1
 
   level id=floor1 y=0
-    ...
+    door   side=front at=center
+    window side=front y=2 offset=2 size=2x2
     staircase id=flight at=inside.back offset=2
 
   level id=floor2 y=5
-    floor  id=boards mat_slot=floor
-    walls  id=upper class=outer mat_slot=wall height=4
-    window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
+    floor  mat_slot=floor
+    walls  mat_slot=wall height=4
+    window side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
+```
+
+```sh
+cairn compile keep.crn --edition java --target 1.21.4
 ```
 
 **トークンには 2 種類あります。** `@oak_planks` は *正規ブロックトークン* です。特定のブロックを意味し、黙って別のブロックにダウングレードされることはありません。`@floor.wood.broadleaf` は *抽象マテリアルトークン* です。見た目の好みを表すもので、ターゲットに応じてテーマがオークにもシラカバにも解決できます。
@@ -95,12 +106,21 @@ struct keep size=11x9
 
 ## 3. 部屋に分ける
 
-[`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) は、1 つの階を広間、寝室、台所に分けます。
+次の平屋は、1 つの階を広間、寝室、台所に分けます。`bungalow.crn` という名前で保存します。
 
 ```
+theme bright:
+  slot floor  -> @oak_planks
+  slot wall   -> @white_terracotta
+  slot inner  -> @birch_planks
+  slot roof   -> @smooth_stone_slab
+  slot glass  -> @glass_pane
+  slot spring -> @birch_stairs
+
 struct bungalow size=13x9
   floor  mat_slot=floor
   walls  mat_slot=wall height=4
+  roof   kind=flat mat_slot=roof overhang=1
   door   id=entry side=front at=center
 
   fill id=across  from=1,1,4 to=11,4,4 mat_slot=inner
@@ -110,6 +130,12 @@ struct bungalow size=13x9
   window side=between offset=1 y=3 size=1x1 mat_slot=glass
   arch   id=kitchen from=8,1,4 to=10,3,4 mat_slot=spring
 ```
+
+```sh
+cairn compile bungalow.crn --edition java --target 1.21.4
+```
+
+サンプルの [`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) は、同じ家に家具を入れたものです。
 
 **内壁は、厚みが 1 セルの `fill` です。** `from=` と `to=` は箱の両方の角で、後ろの壁と左の壁が出会う床の角から測った `x,y,z` です。`y=0` は床なので、壁は `y=1` から始めます。`size=13x9` の家の内側は、`x` が 1 から 11、`z` が 1 から 7 です。
 
@@ -121,27 +147,43 @@ struct bungalow size=13x9
 
 ## 4. 箱 1 つに収まらない建物
 
-`size=` は 1 つの長方形です。[`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) は角に塔のある L 字の屋敷で、箱ごとに `level` を 1 つ使います。
+`size=` は 1 つの長方形です。次の屋敷は角に塔のある L 字で、箱ごとに `level` を 1 つ使います。`manor.crn` という名前で保存します。
 
 ```
+theme slate:
+  slot floor -> @spruce_planks
+  slot wall  -> @calcite
+  slot keep  -> @stone_bricks
+  slot roof  -> @deepslate_tile_stairs
+  slot glass -> @glass_pane
+
 struct manor size=19x14
   level id=hall at=4,0,0 size=15x8
     floor  mat_slot=floor
-    walls  class=frame mat_slot=wall height=5
+    walls  mat_slot=wall height=5
     roof   kind=gable mat_slot=roof overhang=1
-    door   id=entry side=front offset=5 mat_slot=door
-    ...
+    door   side=front offset=5
+
   level id=wing at=12,0,6 size=7x8
     floor  mat_slot=floor
-    walls  class=frame mat_slot=wall height=4
+    walls  mat_slot=wall height=4
     roof   kind=gable mat_slot=roof overhang=1
-    ...
+    window side=front offset=2 y=2 size=3x2 mat_slot=glass
+
   level id=tower at=0,0,1 size=6x6
+    floor  mat_slot=floor
     walls  mat_slot=keep height=6
     ladder at=inside.left offset=1 to_level=lookout
-    ...
+
   level id=lookout at=0,6,1 size=6x6
-    ...
+    floor  mat_slot=floor
+    walls  mat_slot=keep height=4
+    roof   kind=hip mat_slot=roof overhang=1
+    window side=left offset=2 y=2 size=2x2 mat_slot=glass
+```
+
+```sh
+cairn compile manor.crn --edition java --target 1.21.4
 ```
 
 **`level at=x,y,z size=WxH` は、それだけで 1 つの箱です。** `at=` は小さい側の角で、struct の左端から右へ何セル、何段上、後ろの端から手前へ何セルかを書きます。その下のメンバーは、struct の `size=` の代わりにこの箱を読みます。だから広間のドアは広間の前の壁の 5 列目に立ち、`roof` はそれぞれ自分の箱を覆って自分の壁に載ります。struct の `size=` は、全部を囲む長方形です。
@@ -154,9 +196,12 @@ struct manor size=19x14
 
 ## 5. レッドストーンを信号のグラフとして書く
 
-ダストやリピーターを置く代わりに、何が何に依存するかを宣言します ([`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn))。
+ダストやリピーターを置く代わりに、何が何に依存するかを宣言します。`gatehouse.crn` という名前で保存します。
 
 ```
+theme entry:
+  slot wall -> @oak_planks
+
 struct gatehouse size=7x5
   floor mat_slot=wall
   walls class=outer mat_slot=wall height=3
@@ -176,6 +221,10 @@ struct gatehouse size=7x5
   assert always(sig.step -> eventually sig.open within 3)
 ```
 
+```sh
+cairn compile gatehouse.crn --edition java --target 1.21.4
+```
+
 **壁の外のプレートは、屋根の軒の出の下に置かれます。** `at=front.outside` は、`offset=3` で壁の前にあるセル、つまりドアのすぐ外側を取ります。このセルは、屋根の `overhang=1` の分だけ壁の周りに広がるリングの中にあります。軒の出がなければ struct は壁で終わるので、プレートの置き場がなく、`E_INVALID_MEMBER` で拒否されます。`at=inside.front` はすぐ内側の、床の上に載る `y=1` のセルを取ります。壁の内側では段 `y=0` が床そのもので、外側では地面だからです。内側のプレートをドアから 1 列ずらしているのは、ドアの正面に置いたプレートの下のダストが、ドアを開けるトーチの隣に来てしまうからです。
 
 **センサーが信号を出し、アクチュエーターが受け取ります。** `-> sig.step` はセンサーの出力、`opened_by=sig.open` はアクチュエーターの入力です。その間の依存関係を書くのが `logic` です。
@@ -192,9 +241,15 @@ struct gatehouse size=7x5
 
 ## 6. 複数の建物を並べる
 
-コテージが 1 棟できたら、あとは使い回すだけです ([`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn))。
+コテージが 1 棟できたら、あとは使い回すだけです。`village.crn` という名前で保存します。
 
 ```
+theme medieval:
+  slot floor -> @oak_planks
+  slot wall  -> @cobblestone
+  slot roof  -> @spruce_stairs
+  slot glass -> @glass_pane
+
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
   walls  id=walls class=outer mat_slot=wall height=4
@@ -222,11 +277,11 @@ site hamlet:
 コンパイルすると、建物と通路ごとに構造ファイルが書き出され、最後に、それらを同じ位置から置くコマンドが表示されます。Java では、`cairn install` がそのコマンドを 1 つの関数にまとめるので、村を一度に建てられます。ワールドを保存したリリースに合わせて村をコンパイルし、ソースの隣のロックファイルと一緒にインストールします。
 
 ```sh
-cairn compile examples/village.crn --edition java --target 1.21.4 --out village
-cairn install village/*.nbt --lock examples/village.crn.lock --world ~/.minecraft/saves/MyWorld
+cairn compile village.crn --edition java --target 1.21.4 --out village
+cairn install village/*.nbt --lock village.crn.lock --world ~/.minecraft/saves/MyWorld
 ```
 
-ゲームの中で、村を建て始めたい位置に立ち、`/reload`、`/function minecraft:hamlet` の順に実行してください。Bedrock では、ファイルをビヘイビアーパックの `structures` フォルダに置き、コンパイルの最後に表示される `/structure load` のコマンドを実行します。
+ゲームの中で、村を建て始めたい位置に立ち、`/reload`、`/function minecraft:hamlet` の順に実行してください。Bedrock では、ファイルを[ビヘイビアーパック](/ja/worlds/#bedrock-版)に入れ、コンパイルの最後に表示される `/structure load` のコマンドを実行します。
 
 続きは[コンポーネント・編集・複数建築](/ja/spec/components-editing-sites/)で。
 

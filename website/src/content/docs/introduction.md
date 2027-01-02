@@ -39,7 +39,10 @@ See [Purpose and Scope](/spec/overview/) for the normative wording.
 
 | | |
 |---|---|
-| [Tutorial](/tutorial/) | A walk from one cottage to a village, through the worked [examples](/examples/). |
+| [Install](/install/) | The `cairn` command on Windows, macOS and Linux, and editor support. |
+| [Tutorial](/tutorial/) | A walk from one cottage to a village, one idea at a time. |
+| [Put it in your world](/worlds/) | From the structure file to a standing house, on Java and on Bedrock. |
+| [Examples](/examples/) | Whole builds to read and change, and small files that cover one member each. |
 | [Specification](/spec/) | Fifteen chapters, plus the compatibility tiers and a cross-cutting glossary. |
 | [Developer Guide](/development/) | The Rust workspace, how the crates split, and how to land changes. |
 | [Playground](/playground/) | Write Cairn in the browser and see what it builds, with no install. |

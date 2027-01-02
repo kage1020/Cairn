@@ -13,6 +13,11 @@ export const sidebar = [
     translations: { ja: "はじめに" },
     items: [
       {
+        label: "Install",
+        translations: { ja: "インストール" },
+        slug: "install",
+      },
+      {
         label: "Introduction",
         translations: { ja: "イントロダクション" },
         slug: "introduction",
@@ -21,6 +26,11 @@ export const sidebar = [
         label: "Tutorial",
         translations: { ja: "チュートリアル" },
         slug: "tutorial",
+      },
+      {
+        label: "Put it in your world",
+        translations: { ja: "ワールドに置く" },
+        slug: "worlds",
       },
       {
         label: "Examples",
