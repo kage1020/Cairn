@@ -194,6 +194,34 @@ fn a_storey_raised_inside_a_roof_stands_on_it_and_keeps_its_own_walls() {
 }
 
 #[test]
+fn a_level_based_below_the_wall_top_round_it_keeps_its_own_walls_and_doors() {
+    let array = built(&body(
+        "7x7",
+        &[
+            "walls mat_slot=wall height=5",
+            "level at=2,2,2 size=3x3",
+            "  floor mat_slot=floor",
+            "  walls mat_slot=wall height=4",
+            "  door side=front at=center",
+        ],
+    ));
+    let ring = [
+        "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######",
+    ];
+    let round = |rows: [&str; 3]| {
+        let mut plan = ring.map(str::to_owned);
+        for (row, cells) in plan[2..5].iter_mut().zip(rows) {
+            row.replace_range(2..5, cells);
+        }
+        plan.to_vec()
+    };
+    assert_eq!(plan(&array, 1), ring);
+    assert_eq!(plan(&array, 2), round(["+++", "+++", "+++"]));
+    assert_eq!(plan(&array, 3), round(["###", "#.#", "#d#"]));
+    assert_eq!(plan(&array, 5), round(["###", "#.#", "###"]));
+}
+
+#[test]
 fn a_turret_in_a_corner_opens_into_the_attic_and_closes_above_it() {
     let array = built(&body(
         "7x5",
@@ -463,6 +491,9 @@ fn a_level_line_that_gives_no_readable_footprint_builds_none_of_its_members() {
     }
 }
 
+const TAKEN_ROOF: &str = "none of this roof is built: the rooms, walls, floors and roofs of the \
+                          body's other levels take every cell it draws";
+
 #[test]
 fn a_member_every_cell_of_which_another_level_takes_is_refused() {
     let swallowed = |members: &[&str]| {
@@ -487,8 +518,17 @@ fn a_member_every_cell_of_which_another_level_takes_is_refused() {
             "  walls mat_slot=wall height=4",
             "  roof kind=flat mat_slot=floor",
         ]),
-        "none of this roof is built: the rooms, walls and floors of the body's other levels take \
-         every cell it draws",
+        TAKEN_ROOF,
+    );
+    assert_eq!(
+        swallowed(&[
+            "walls mat_slot=wall height=3",
+            "roof kind=gable mat_slot=roof",
+            "level at=0,0,0 size=9x7",
+            "  column mat_slot=wall at=3,1,3 height=3",
+            "  roof kind=gable mat_slot=roof",
+        ]),
+        TAKEN_ROOF,
     );
     assert_eq!(
         swallowed(&[
