@@ -13,7 +13,6 @@ use crate::block_array::args::{
 use crate::block_array::material::{
     IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_spelling,
 };
-use crate::block_array::openings::WallSide;
 pub(super) use crate::block_array::openings::side_name;
 use crate::block_array::wall_column::WallColumn;
 use crate::block_array::{Bbox, BlockState, Dims, PaletteIndex};
@@ -62,8 +61,9 @@ pub(super) struct StructCtx<'a> {
     pub(super) openings: Vec<(u32, &'a Member)>,
     /// Every `villager` of the paint set, for a `trade` to name.
     pub(super) villagers: Vec<&'a Member>,
-    /// The flattened paint list, in the order a canvas numbers its members.
-    pub(super) paint_set: Vec<&'a Member>,
+    /// The flattened paint list, each member with its level's `y` offset, in the order a canvas
+    /// numbers them.
+    pub(super) paint_set: Vec<(u32, &'a Member)>,
     /// The span start of each member built from its default, its binding missing or refused.
     pub(super) defaulted: RefCell<HashSet<usize>>,
 }
@@ -770,27 +770,4 @@ pub(super) fn member_will_paint(
     )
     .bound()
     .is_some()
-}
-
-pub(super) fn side_of(member: &Member, diagnostics: &mut Vec<Diagnostic>) -> Option<WallSide> {
-    let Some(raw) = member.ident_value("side") else {
-        let reason = match member.written("side") {
-            Some(written) => format!(
-                "`side=` must be one of front, back, left, right, not {}",
-                written.value.describe(),
-            ),
-            None => "missing `side=` (expected one of front, back, left, right)".to_owned(),
-        };
-        diagnostics.push(diag_invalid_member(member, reason, Vec::new()));
-        return None;
-    };
-    if let Some(side) = WallSide::from_ident(raw) {
-        return Some(side);
-    }
-    diagnostics.push(diag_invalid_member(
-        member,
-        format!("unknown `side={raw}` (expected one of front, back, left, right)"),
-        Vec::new(),
-    ));
-    None
 }

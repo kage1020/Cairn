@@ -21,15 +21,20 @@ are derived.
 A `door` sets a door block two rows tall into the opening it cuts ([Syntax
 §5.4](/spec/syntax/#54-selectors)): `half=lower` on the row it opens at and `half=upper` on the row
 above. Its `facing` points into the struct, so the closed door sits on the outer face of its wall
-and swings inward, and it is built closed, `open=false`. Its `hinge` is read from the wall beside it
-once every opening is cut. Left and right are as seen from outside, so a door's left is toward
-`at=left`. For each side, count the door's two rows at which the cell beside it still holds a block
-of a `walls` member; a side has a door when another door's lower half stands beside the door's lower
-half. The hinge is on the right when the door has a door on its left and none on its right, or more
-wall on its right than on its left, and on the left otherwise: a door in an unbroken wall is hinged
-on the left, one beside a window is hinged on the wall's side, and two side by side are hinged on
-their outer sides, so they open as a pair. A `hinge=left` or `hinge=right`, and an `open=true` or
-`open=false`, on the door's line replace what is derived.
+and swings inward, and it is built closed, `open=false`. In an inner wall it is `north` through a
+wall along `x` and `east` through one along `z`. A `facing=` on its line turns the door to either
+way through its wall, so `facing=south` turns one in the `front` wall to swing outward. A way along
+the wall and any other identifier are `E_INVALID_MEMBER`. Its `hinge` is read from the wall beside
+it once every opening is cut. Left and right are as seen looking the way the door faces, which from
+outside puts a door's left toward `at=left`. For each side, count the door's two rows at which the
+cell beside it still holds a block of a `walls` member or, for a door in an inner wall, of a `fill`;
+a side has a door when another door's lower half stands beside the door's lower half. The hinge is
+on the right when the door has a door on its left and none on its right, or more wall on its right
+than on its left, and on the left otherwise: a door in an unbroken wall is hinged on the left, one
+beside a window is hinged on the wall's side, and two side by side are hinged on their outer sides,
+so they open as a pair. A `hinge=left` or `hinge=right`, and an `open=true` or `open=false`, on the
+door's line replace what is derived, and a value that is no identifier, or for `open=` no boolean,
+is `W_IGNORED_ARGUMENT`.
 
 A `chest` sets one chest block against a wall. It takes the cell a `pressure_plate` with the same
 `at=`, `offset=` and `y=` would take: one voxel inside the wall for `at=inside.<side>` and one
@@ -91,27 +96,28 @@ A `beam` lays a run of pillar blocks on their side, and `kind=pillar` is its one
 outside a `level`, its walls are those outside one and under `level y=0`. Walls of another level do
 not raise it, even where their courses touch. `at=<id>.top` lays it over the `door` or `window` of
 the same body that has that `id=`, on the row above the opening's top row, across the opening's
-columns and one more on each side, still between the wall's corners. A window's `repeat=` series and
-its `sym=true` mirror are each covered, as the window's line cuts them. A side name is read before
-an id, and a beam's own `level` does not move a beam laid over an opening. The beam's `axis` runs
-along its wall, `x` along the front and back and `z` along the left and right, and an `axis=` of
-`x`, `y` or `z` on its line replaces it, so `axis=y` stands the blocks upright in a band. A beam is
-laid in `envelope`, over the walls it rests on, and an opening cut through it later is cut in
+columns and one more on each side, still between the wall's corners, or within the columns a door
+can take in an inner wall ([Syntax §5.4](/spec/syntax/#54-selectors)). A window's `repeat=` series
+and its `sym=true` mirror are each covered, as the window's line cuts them. A side name is read
+before an id, and a beam's own `level` does not move a beam laid over an opening. The beam's `axis`
+runs along its wall, `x` along the front and back and `z` along the left and right, and an `axis=`
+of `x`, `y` or `z` on its line replaces it, so `axis=y` stands the blocks upright in a band. A beam
+is laid in `envelope`, over the walls it rests on, and an opening cut through it later is cut in
 `openings` ([Compilation Model §4.1](/spec/compilation/#41-phase-evaluation)). A missing or unknown
 `kind=`, an `at=` of neither form, an id no `door` or `window` of the body has, a wall too short to
 have a cell between its corners, a level with no `walls` member of a positive `height=`, a row above
-an opening no `walls` member is written to reach, and any other identifier for `axis=` are
-`E_INVALID_MEMBER`. A top row a `walls` member is written to reach and does not paint, a row above
-an opening only `walls` under a `level` that is not placed could reach, and an opening its own line
-refuses or defers are `W_DEFERRED_MEMBER`, and an `axis=` that is no identifier is
-`W_IGNORED_ARGUMENT`. The beam's `mat_slot=` names its block, and a beam without one is built from
-the registry pack's `@beam.default`. The block MUST be a pillar, one whose `axis` takes `x`, `y` and
-`z` at the pinned target. A block a canonical token's binding names is read as the token's own
-block, even where Bedrock writes a pillar under the token's id: `@quartz_block` is no pillar on
-Bedrock 1.21.0, which writes `quartz_pillar` under `quartz_block` ([Versioning and
-Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)).
-A lowering with no version pinned takes any block as one, as does a pinned target whose tables
-record no states for the block, or whose id or state map another code reports (`E_UNKNOWN_ID`,
+an opening that no `walls` member is written to reach or that is above its inner wall, and any other
+identifier for `axis=` are `E_INVALID_MEMBER`. A top row a `walls` member is written to reach and
+does not paint, a row above an opening only `walls` under a `level` that is not placed could reach,
+and an opening its own line refuses or defers are `W_DEFERRED_MEMBER`, and an `axis=` that is no
+identifier is `W_IGNORED_ARGUMENT`. The beam's `mat_slot=` names its block, and a beam without one
+is built from the registry pack's `@beam.default`. The block MUST be a pillar, one whose `axis`
+takes `x`, `y` and `z` at the pinned target. A block a canonical token's binding names is read as
+the token's own block, even where Bedrock writes a pillar under the token's id: `@quartz_block` is
+no pillar on Bedrock 1.21.0, which writes `quartz_pillar` under `quartz_block` ([Versioning and
+Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)). A
+lowering with no version pinned takes any block as one, as does a pinned target whose tables record
+no states for the block, or whose id or state map another code reports (`E_UNKNOWN_ID`,
 `E_STATE_UNMAPPED`). At a pinned target any other block is `E_INCOMPATIBLE_MATERIAL`, and the beam
 is built from `@beam.default` beside the error. A beam does not size the volume.
 
@@ -223,7 +229,7 @@ Cases that MUST stay overridable, because each can be intent:
 | Group | States |
 |---|---|
 | Stairs | `facing` (a stair as a chair or decoration), `half=top` (upside-down eaves), `shape` |
-| Furniture | `chest size=single` (auto-merging from adjacency is forbidden), `bed facing`, `door hinge` / `open` |
+| Furniture | `chest size=single` (auto-merging from adjacency is forbidden), `bed facing`, `door facing` / `hinge` / `open` |
 | Orientation | `log` / `pillar axis` (a horizontal beam), `trapdoor open` / `half`, `glazed_terracotta` rotation |
 | Counts | `snow layers`, `candle count` |
 | Redstone | `redstone_dust connect`, `repeater delay`, `comparator mode`, `observer` / `piston` / `dispenser` / `repeater` / `comparator facing`, `note` / `instrument` |
@@ -358,18 +364,18 @@ The two are named apart from Minecraft's own term "blockstate" on purpose. Keepi
 (derived or paint-origin) out of intent state (authored) is what makes edits stable.
 
 A member's `intent_state` holds the blockstate keys its keyword names, and only those: on a `stair`,
-`half`, `facing`, `shape` and `waterlogged`, on a `beam`, `axis`, on a `door`, `hinge` and `open`,
-on a `chest`, `facing`, `size`, the line's spelling of its `type`, and `waterlogged`, on a
+`half`, `facing`, `shape` and `waterlogged`, on a `beam`, `axis`, on a `door`, `facing`, `hinge` and
+`open`, on a `chest`, `facing`, `size`, the line's spelling of its `type`, and `waterlogged`, on a
 `trapdoor`, `facing`, `half`, `open` and `waterlogged`, on a `note_block`, `note` and `instrument`,
 on an `observer`, `piston`, `dispenser`, `redstone_torch`, `sign` or `bed`, `facing`, on a
-`repeater`, `facing` and
-`delay`, on a `comparator`, `facing` and `mode`, and on a `redstone_dust`, `connect`. No other
-keyword names one. Every other `key=value` the line writes is one of the member's arguments, apart
-from `id`, `class` and `mat_slot`, which become fields of their own. Where a key goes depends on the
-keyword: `shape=` on a `stair` is intent, and `shape=` on a `window` is an argument, the opening's
-outline ([Syntax §5.4](/spec/syntax/#54-selectors)). An `edit` line writes its keys by
-the same rule, each where the member's line would have put it, and never into `resolved_state`
-([Components, Editing, and Multi-building §9.2](/spec/components-editing-sites/#92-editing-model)).
+`repeater`, `facing` and `delay`, on a `comparator`, `facing` and `mode`, and on a `redstone_dust`,
+`connect`. No other keyword names one. Every other `key=value` the line writes is one of the
+member's arguments, apart from `id`, `class` and `mat_slot`, which become fields of their own. Where
+a key goes depends on the keyword: `shape=` on a `stair` is intent, and `shape=` on a `window` is an
+argument, the opening's outline ([Syntax §5.4](/spec/syntax/#54-selectors)). An `edit` line writes
+its keys by the same rule, each where the member's line would have put it, and never into
+`resolved_state` ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)).
 
 Lowering records each member's `resolved_state` beside the block array it builds: every state the
 member's cells hold once the body is painted, with the cells that hold it as runs along `x`, each

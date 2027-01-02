@@ -30,6 +30,8 @@ pub(super) enum PortRejection {
     LevelUnread { level: Span },
     /// `side=` is missing or does not name a cardinal wall.
     Side { written: Written, member: Span },
+    /// `side=` names a `fill` of the `def`, a wall inside it that no strip reaches.
+    InnerWall { wall: String, member: Span },
     /// The `def` has no `size=`, so its walls have no length.
     Sizeless,
     /// A door's `at=` or `offset=` names no column it can stand in.
@@ -120,7 +122,7 @@ impl PortRejection {
             | Self::WindowPastTopRow { member, .. }
             | Self::WindowNoWalls { member }
             | Self::WindowOutsideCourse { member, .. } => (Some(member), true),
-            Self::NotCut { member, .. } => (Some(member), false),
+            Self::NotCut { member, .. } | Self::InnerWall { member, .. } => (Some(member), false),
             Self::LevelUnread { level } => (Some(level), false),
             Self::UnknownMember | Self::Sizeless | Self::OutOfRange => (None, false),
         }
@@ -139,6 +141,10 @@ impl PortRejection {
                                           that `level`'s members says why"
                 .to_owned(),
             Self::Side { written, .. } => side_fault(written),
+            Self::InnerWall { wall, .. } => format!(
+                "opens the inner wall `{wall}`, and a walkway ends at an opening in one of the \
+                 four outer walls"
+            ),
             Self::Sizeless => {
                 "belongs to a `def` with no `size=`, so its walls have no length".to_owned()
             }
@@ -247,10 +253,7 @@ pub(super) fn port_world_position<S: BuildHasher>(
     let side = member
         .ident_value("side")
         .and_then(WallSide::from_ident)
-        .ok_or_else(|| PortRejection::Side {
-            written: Written::of_ident(member, "side"),
-            member: member.span.clone(),
-        })?;
+        .ok_or_else(|| side_rejection(def, member))?;
     let def_size = def.size.as_ref().ok_or(PortRejection::Sizeless)?;
     let interior_w = def_size.w.get();
     let interior_h = def_size.h.get();
@@ -321,6 +324,27 @@ pub(super) fn port_world_position<S: BuildHasher>(
         .and_then(|level_y| place_origin.1.checked_add(level_y))
         .ok_or(PortRejection::OutOfRange)?;
     Ok((x, y, z))
+}
+
+/// Why the `side=` of the port `member` of `def` names none of the four outer walls.
+fn side_rejection(def: &DefIr, member: &Member) -> PortRejection {
+    let span = member.span.clone();
+    match Written::of_ident(member, "side") {
+        Written::Ident(wall) if has_fill(def, &wall) => {
+            PortRejection::InnerWall { wall, member: span }
+        }
+        written => PortRejection::Side {
+            written,
+            member: span,
+        },
+    }
+}
+
+/// Whether a `fill` of `def`, in its body or directly under one of its `level`s, has `id=name`.
+fn has_fill(def: &DefIr, name: &str) -> bool {
+    def.port_places().any(|(_, member)| {
+        matches!(member.role, MemberRole::Fill) && member.id.as_deref() == Some(name)
+    })
 }
 
 /// The door or window of `def` carrying `port_id`, in its body or directly under one of its

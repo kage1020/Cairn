@@ -384,8 +384,11 @@ fn a_beam_over_a_door_its_own_line_does_not_place_defers_and_lays_nothing() {
             (
                 "door id=d side=sideways at=center",
                 DiagnosticCode::InvalidMember,
-                "unknown `side=sideways` (expected one of front, back, left, right)",
-                &[],
+                "unknown `side=sideways`",
+                &[
+                    "`side=` takes front, back, left or right, or the `id=` of an inner wall, a \
+                     `fill` one cell thick along x or z",
+                ],
             ),
             (
                 "door id=d side=front at=middle",

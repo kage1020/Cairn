@@ -165,7 +165,8 @@ fn a_key_shows_the_entry_its_own_keyword_gives_it_above_that_keywords_entry() {
         shown(KEEP, "side=front"),
         Some((
             format!(
-                "**`side=`.** The wall it is cut in: `front`, `back`, `left` or `right`.\n\n{}",
+                "**`side=`.** The wall it is cut in: `front`, `back`, `left` or `right`, or the \
+                 `id=` of an inner wall, a `fill` one cell thick.\n\n{}",
                 quoted("door"),
             ),
             range(9, 16, 20),

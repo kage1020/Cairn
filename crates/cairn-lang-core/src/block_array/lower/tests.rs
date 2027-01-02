@@ -2815,6 +2815,10 @@ fn block_state_at(ba: &BlockArray, x: u32, y: u32, z: u32) -> &BlockState {
     &ba.palette.entries[usize::from(pi.0)]
 }
 
+/// The note on a `side=` that names no wall.
+const WALLS: &str = "`side=` takes front, back, left or right, or the `id=` of an inner wall, a \
+                     `fill` one cell thick along x or z";
+
 #[test]
 fn a_door_without_side_is_refused() {
     let src = theme_t!(
@@ -2824,8 +2828,8 @@ fn a_door_without_side_is_refused() {
     assert_refused_alone(
         src,
         "door at=center",
-        "missing `side=` (expected one of front, back, left, right)",
-        &[],
+        "door has no `side=`, so nothing says which wall it is cut in",
+        &[WALLS],
     );
 }
 
@@ -2838,8 +2842,8 @@ fn a_window_with_a_non_ident_side_is_refused() {
     assert_refused_alone(
         src,
         "window side=3 offset=1 y=1 size=1x1 mat_slot=g",
-        "`side=` must be one of front, back, left, right, not integer `3`",
-        &[],
+        "`side=` must name a wall, not integer `3`",
+        &[WALLS],
     );
 }
 
@@ -2851,16 +2855,16 @@ fn a_side_typo_is_refused_with_what_was_written() {
             "\nstruct s size=5x5\n  walls mat_slot=w height=3\n  door side=frnt at=center\n"
         ),
         "door side=frnt at=center",
-        "unknown `side=frnt` (expected one of front, back, left, right)",
-        &[],
+        "unknown `side=frnt`",
+        &[WALLS, "did you mean `side=front`?"],
     );
 }
 
 #[test]
 fn a_window_missing_or_misreading_an_argument_it_needs_is_refused_with_its_form() {
     let offset = "write `offset=N`, where `N` is a non-negative integer: the window's first column \
-                  along the wall, counted from 0 at its left end seen from outside, or the column \
-                  of the cell its `anchor=` names";
+                  along the wall, counted from 0 at its left end seen from outside or an inner \
+                  wall's low x or z end, or the column of the cell its `anchor=` names";
     let y = "write `y=N`, where `N` is a non-negative integer: the window's lowest row, counted up \
              from 0, the base row of the struct or of the window's `level`, or the row of the cell \
              its `anchor=` names";

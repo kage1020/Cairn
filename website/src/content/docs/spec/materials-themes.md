@@ -117,12 +117,14 @@ with the walls, in `massing`. A frame is laid in `openings` once every opening i
 hung, so the order the openings are written in moves no frame:
 
 - The ring is the column on each side of the opening and the row above and the row below it,
-  corners included, clipped to the wall course that holds the opening.
-- It is laid only on cells a `walls` member still holds then: never on another opening, and never
-  on a cell another member took from the walls. A ring left with no such cell lays nothing, and is
-  not reported.
+  corners included, clipped to the wall course that holds the opening, or to the rows of its inner
+  wall ([Syntax §5.4](/spec/syntax/#54-selectors)).
+- It is laid only on cells a `walls` member, or the `fill` that is its inner wall, still holds then:
+  never on another opening, and never on a cell another member took from the wall. A ring left with
+  no such cell lays nothing, and is not reported.
 - It never lies on the wall's two end columns, which the wall shares with the walls round each
-  corner, so a frame neither turns a corner nor covers a corner post.
+  corner, so a frame neither turns a corner nor covers a corner post, and never on a column of an
+  inner wall that an outer wall takes.
 - Each rectangle a `repeat=` series or a `sym=true` mirror cuts gets its own ring.
 - A door's derived `hinge` reads the wall as the openings left it, before any frame
   ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)).

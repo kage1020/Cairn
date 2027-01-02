@@ -20,7 +20,7 @@ use crate::block_array::{Bbox, Compass, PaletteIndex};
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
 use super::members::{
-    MemberState, StructCtx, resolve_member_state, side_name, side_of, unplaced_walls_note,
+    MemberState, StructCtx, resolve_member_state, side_name, unplaced_walls_note,
 };
 use super::waterlogged::{
     WrittenWaterlogged, keep_waterlogged, read_waterlogged, waterlogged_state,
@@ -373,4 +373,29 @@ fn paint_eave_band(
 pub(super) fn shift_outward(side: WallSide, x: u32, z: u32) -> (u32, u32) {
     let (dx, dz) = side.outward_normal();
     (x.saturating_add_signed(dx), z.saturating_add_signed(dz))
+}
+
+/// The wall the eave stair `member` runs along, or `None` after the finding that refuses its
+/// `side=`.
+fn side_of(member: &Member, diagnostics: &mut Vec<Diagnostic>) -> Option<WallSide> {
+    let Some(raw) = member.ident_value("side") else {
+        let reason = match member.written("side") {
+            Some(written) => format!(
+                "`side=` must be one of front, back, left, right, not {}",
+                written.value.describe(),
+            ),
+            None => "missing `side=` (expected one of front, back, left, right)".to_owned(),
+        };
+        diagnostics.push(diag_invalid_member(member, reason, Vec::new()));
+        return None;
+    };
+    if let Some(side) = WallSide::from_ident(raw) {
+        return Some(side);
+    }
+    diagnostics.push(diag_invalid_member(
+        member,
+        format!("unknown `side={raw}` (expected one of front, back, left, right)"),
+        Vec::new(),
+    ));
+    None
 }

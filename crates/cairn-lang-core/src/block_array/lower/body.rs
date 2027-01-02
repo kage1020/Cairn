@@ -32,6 +32,7 @@ use super::fill::pour_fluids;
 use super::frame::lay_frames;
 use super::hanging::refuse_taken_frame_cells;
 use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
+use super::opened_wall::Masonry;
 use super::overlong::{KeptByMember, overlong_strings};
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
@@ -153,7 +154,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         repeats,
         openings: openings_of(&flattened),
         villagers: villagers_of(&flattened),
-        paint_set: flattened.iter().map(|&(_, member)| member).collect(),
+        paint_set: flattened.clone(),
         defaulted: RefCell::default(),
     };
     let (mut canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
@@ -582,11 +583,7 @@ fn paint_phases(
         phases,
         keeps_state,
     } = buckets;
-    let walls: Vec<u32> = by_phase[Phase::Massing.index()]
-        .iter()
-        .filter(|(_, _, member)| matches!(member.role, MemberRole::Walls))
-        .map(|&(index, _, _)| index)
-        .collect();
+    let masonry = Masonry::of(&by_phase[Phase::Massing.index()]);
     let mut canvas = Canvas::new(ctx.dims, phases);
     let mut openings = Openings::default();
     let mut whole = Vec::new();
@@ -612,10 +609,10 @@ fn paint_phases(
                     diagnostics,
                 );
                 // A door's hinge reads the wall beside it, which a later opening may cut.
-                hang_doors(&openings.hung, &walls, palette, &mut canvas);
+                hang_doors(&openings.hung, &masonry, palette, &mut canvas);
                 // After every cut and hinge, so no frame closes an opening or turns a hinge.
                 let frames = std::mem::take(&mut openings.frames);
-                lay_frames(frames, &walls, ctx, palette, &mut canvas);
+                lay_frames(frames, &masonry, ctx, palette, &mut canvas);
                 // A door split before this is its own phase's finding.
                 whole = doors_holding(&openings.hung, 2, &canvas);
             }

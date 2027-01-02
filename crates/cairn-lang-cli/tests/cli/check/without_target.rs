@@ -53,8 +53,8 @@ fn a_bare_check_reports_the_lowering_findings_a_pinned_check_reports() {
                  so those states have nowhere to go"
             ),
             format!(
-                "{path}:10:3: error[E_INVALID_MEMBER]: `side=` must be one of front, back, \
-                 left, right, not integer `3`"
+                "{path}:10:3: error[E_INVALID_MEMBER]: `side=` must name a wall, \
+                 not integer `3`"
             ),
         ],
     );

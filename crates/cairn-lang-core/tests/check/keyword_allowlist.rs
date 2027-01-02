@@ -3,7 +3,7 @@
 use cairn_lang_core::DiagnosticCode;
 use serde_json::json;
 
-use crate::common::{diagnose, exactly_one, slice};
+use crate::common::{diagnose, exactly_one, notes, slice};
 
 #[test]
 fn unknown_top_level_keyword_emits_e_unknown_keyword() {
@@ -151,4 +151,56 @@ fn a_keyword_nothing_resembles_carries_no_suggestion() {
         serde_json::to_value(&d.data).expect("serialises"),
         json!({"kind": "unknown_keyword", "keyword": "mystery"}),
     );
+}
+
+#[test]
+fn a_word_for_an_inner_wall_is_answered_with_the_fill_and_the_door_that_make_one() {
+    const WRITTEN: &str = "a wall between two rooms is a `fill` one cell thick, as in `fill id=mid \
+                           from=1,1,4 to=7,4,4 mat_slot=wall`, and `door side=mid at=center` cuts \
+                           a door in it";
+    for (word, offered) in [("partition", None), ("room", None), ("wall", Some("walls"))] {
+        for (head, indent) in [
+            ("struct s size=9x9\n", "  "),
+            ("struct s size=9x9\n  level y=4\n", "    "),
+        ] {
+            let src = format!("{head}{indent}{word} id=mid\n");
+            let found = exactly_one(diagnose(&src));
+            let suggested = offered.map(|keyword| format!("did you mean `{keyword}`?"));
+            let answered: Vec<&str> = suggested.as_deref().into_iter().chain([WRITTEN]).collect();
+            let notes = notes(&found);
+            let (list, answers) = notes.split_last().expect("the keywords are listed");
+            assert_eq!(answers, answered, "{src}");
+            assert!(
+                list.starts_with("expected one of: floor, walls, "),
+                "{list}"
+            );
+            let mut payload = json!({"kind": "unknown_keyword", "keyword": word});
+            if let Some(keyword) = offered {
+                payload["suggestion"] = json!(keyword);
+            }
+            assert_eq!(
+                serde_json::to_value(&found.data).expect("serializes"),
+                payload
+            );
+        }
+    }
+}
+
+#[test]
+fn a_part_word_outside_a_building_body_is_answered_as_any_unknown_keyword_is() {
+    for src in [
+        "theme t:\n  wall[class=outer] -> trim=@spruce_log\n",
+        "site s\n  wall id=mid\n",
+        "struct s size=9x9\n  @edition java\n    wall id=mid\n",
+    ] {
+        let found = exactly_one(diagnose(src));
+        assert_eq!(found.code, DiagnosticCode::UnknownKeyword, "{src}");
+        assert!(
+            notes(&found)
+                .iter()
+                .all(|note| !note.contains("between two rooms")),
+            "{src}: {:#?}",
+            found.notes,
+        );
+    }
 }

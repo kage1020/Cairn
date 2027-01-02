@@ -8,13 +8,14 @@ use crate::intent::{BindingKey, Member};
 
 use crate::block_array::args::diag_deferred_member_noted;
 use crate::block_array::geometry::{Declared, outer_face};
-use crate::block_array::openings::{DOOR_HEIGHT, WallSide, wall_local_to_grid};
+use crate::block_array::openings::{DOOR_HEIGHT, WallSide};
 use crate::block_array::roof::inward_compass;
 use crate::block_array::{Bbox, BlockState, PaletteIndex};
 
 use super::canvas::{Canvas, MemberCanvas, ScopePalette};
 use super::frame::{Cut, Frame};
-use super::members::{StructCtx, bound_block, side_name};
+use super::members::{StructCtx, bound_block};
+use super::opened_wall::{Masonry, OpenedWall};
 use super::opening::{DoorPlan, DoorStates, Hinge, plan_door, read_door_states};
 
 /// A door block a `door` member stood in its opening, which [`hang_doors`] hinges or counts as a
@@ -24,7 +25,9 @@ pub(super) struct HungDoor {
     member: u32,
     /// The cell of its lower half; the upper half is the one above it.
     lower: (u32, u32, u32),
-    side: WallSide,
+    wall: OpenedWall,
+    /// The outer wall whose outward face looks the way the door's outside does.
+    outside: WallSide,
     id: String,
     /// `hinge=` as the line writes it, or `None` when it is derived.
     hinge: Option<Hinge>,
@@ -48,7 +51,7 @@ impl HungDoor {
         let mut properties = IndexMap::new();
         properties.insert(
             "facing".to_owned(),
-            inward_compass(self.side).as_str().to_owned(),
+            inward_compass(self.outside).as_str().to_owned(),
         );
         properties.insert("half".to_owned(), half.to_owned());
         properties.insert("hinge".to_owned(), hinge.as_str().to_owned());
@@ -89,7 +92,7 @@ pub(super) fn fill_door(
     canvas.declare(Declared {
         anchor: lower,
         bbox: Bbox::spanning(lower, upper),
-        host_face: Some(outer_face(door.side)),
+        host_face: Some(outer_face(door.outside)),
     });
     let mut painted = [PaletteIndex::AIR; 2];
     for (slot, (half, pos)) in painted.iter_mut().zip(door.cells()) {
@@ -118,28 +121,21 @@ fn stand_door(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<(HungDoor, Cut)> {
     let DoorPlan {
-        side,
+        wall,
+        outside,
         at,
         base_row,
         hinge,
         id,
     } = plan_door(member, written, y_offset, ctx, diagnostics)?;
-    let Some(lower) = wall_local_to_grid(
-        side,
-        at,
-        base_row,
-        ctx.overhang,
-        ctx.interior_w,
-        ctx.interior_h,
-        ctx.dims,
-    ) else {
-        // INVARIANT(wall-grid-validated): `at < length`, and both rows sit in a painted course.
+    let Some(lower) = wall.cell(at, base_row, ctx) else {
+        // INVARIANT(wall-grid-validated): `at < length`, and both rows sit in the wall.
         debug_assert!(
             false,
             "door row y={base_row} at u={at} on the {} wall is outside the wall grid; the \
-             door's column against `wall_length` / the rows against the course stopped agreeing \
-             with `wall_local_to_grid`",
-            side_name(side),
+             door's column against the wall's length / the rows against its course stopped \
+             agreeing with `OpenedWall::cell`",
+            wall.name(ctx),
         );
         diagnostics.push(diag_deferred_member_noted(
             member,
@@ -151,14 +147,15 @@ fn stand_door(
     let door = HungDoor {
         member: index,
         lower,
-        side,
+        wall,
+        outside,
         id,
         hinge,
         open: written.open,
         painted: [PaletteIndex::AIR; 2],
     };
     let cut = Cut {
-        side,
+        wall,
         offset: at,
         y_start: base_row,
         width: 1,
@@ -168,18 +165,17 @@ fn stand_door(
 }
 
 /// Settle the hinge of each door in `hung` whose line writes none, from the wall beside it now
-/// that every opening is cut, then judge the contests its cells took part in; `walls` are the
-/// paint-list indices of the `walls` members.
+/// that every opening is cut, then judge the contests its cells took part in.
 pub(super) fn hang_doors(
     hung: &[HungDoor],
-    walls: &[u32],
+    masonry: &Masonry,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
 ) {
     let derived: Vec<(&HungDoor, Hinge)> = hung
         .iter()
         .filter(|door| door.hinge.is_none())
-        .map(|door| (door, derived_hinge(door, hung, walls, canvas)))
+        .map(|door| (door, derived_hinge(door, hung, masonry, canvas)))
         .collect();
     let mut settled: Vec<(u32, PaletteIndex, PaletteIndex)> = Vec::new();
     for (door, hinge) in derived {
@@ -218,8 +214,8 @@ pub(super) fn doors_holding(hung: &[HungDoor], held: usize, canvas: &Canvas) -> 
 
 /// The hinge `spec/blockstate` "Derive by default, promote on override" gives `door`: on the right
 /// with a door on its left and none on its right, or with more wall on its right than its left.
-fn derived_hinge(door: &HungDoor, hung: &[HungDoor], walls: &[u32], canvas: &Canvas) -> Hinge {
-    let (dx, dz) = door.side.along();
+fn derived_hinge(door: &HungDoor, hung: &[HungDoor], masonry: &Masonry, canvas: &Canvas) -> Hinge {
+    let (dx, dz) = door.outside.along();
     let beside = |toward: i32| {
         let step = |(x, y, z): (u32, u32, u32)| {
             Some((
@@ -235,7 +231,7 @@ fn derived_hinge(door: &HungDoor, hung: &[HungDoor], walls: &[u32], canvas: &Can
             .filter(|&pos| {
                 canvas
                     .owner_at(pos)
-                    .is_some_and(|owner| walls.contains(&owner))
+                    .is_some_and(|owner| door.wall.reads_as_wall(owner, masonry))
             })
             .count();
         let has_door = step(door.lower).is_some_and(|pos| {

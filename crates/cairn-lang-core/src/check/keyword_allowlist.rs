@@ -8,6 +8,39 @@ use crate::suggest::{did_you_mean_note, nearest_match};
 
 use super::DiagnosticSink;
 
+/// A word for a part that members under other keywords build.
+struct PartWord {
+    word: &'static str,
+    /// The keyword offered for it, or `None` when none builds the part by itself.
+    keyword: Option<&'static str>,
+    /// How a body writes the part.
+    written: &'static str,
+}
+
+/// How a body writes a wall between two rooms.
+const INNER_WALL: &str = "a wall between two rooms is a `fill` one cell thick, as in `fill id=mid \
+                          from=1,1,4 to=7,4,4 mat_slot=wall`, and `door side=mid at=center` cuts a \
+                          door in it";
+
+/// Every [`PartWord`] a `struct` or `def` body answers.
+const PART_WORDS: [PartWord; 3] = [
+    PartWord {
+        word: "partition",
+        keyword: None,
+        written: INNER_WALL,
+    },
+    PartWord {
+        word: "room",
+        keyword: None,
+        written: INNER_WALL,
+    },
+    PartWord {
+        word: "wall",
+        keyword: Some("walls"),
+        written: INNER_WALL,
+    },
+];
+
 pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
     for body in ir.bodies() {
         walk(body.members, body.kind, sink);
@@ -15,14 +48,15 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
     for theme in &ir.themes {
         for rule in &theme.selectors {
             if matches!(role_of(&rule.keyword), MemberRole::Other(_)) && !rule.keyword.is_empty() {
-                push_unknown_keyword(&rule.keyword, &rule.span, known_keywords(), sink);
+                push_unknown_keyword(&rule.keyword, &rule.span, known_keywords(), None, sink);
             }
         }
     }
     for edit in &ir.edits {
         for (keyword, span) in edit.target.keywords() {
             if matches!(role_of(keyword), MemberRole::Other(_)) {
-                push_unknown_keyword(keyword, span, &BodyKind::Geometry.allowed_keywords(), sink);
+                let candidates = BodyKind::Geometry.allowed_keywords();
+                push_unknown_keyword(keyword, span, &candidates, None, sink);
             }
         }
     }
@@ -46,7 +80,11 @@ fn walk(members: &[Member], body: BodyKind, sink: &mut DiagnosticSink) {
                         .collect(),
                     (None, _) => body.allowed_keywords(),
                 };
-                push_unknown_keyword(kw, &m.span, &candidates, sink);
+                let part = PART_WORDS
+                    .iter()
+                    .find(|part| part.word == kw)
+                    .filter(|_| m.edition_guard.is_none() && body == BodyKind::Geometry);
+                push_unknown_keyword(kw, &m.span, &candidates, part, sink);
             }
         }
         walk(&m.children.members, body, sink);
@@ -57,11 +95,19 @@ fn push_unknown_keyword(
     keyword: &str,
     span: &crate::error::Span,
     candidates: &[&'static str],
+    part: Option<&PartWord>,
     sink: &mut DiagnosticSink,
 ) {
-    let suggestion = nearest_match(keyword, candidates.iter().copied());
-    let mut notes = Vec::with_capacity(2);
+    let suggestion = part.map_or_else(
+        || nearest_match(keyword, candidates.iter().copied()),
+        |part| part.keyword,
+    );
+    let mut notes = Vec::with_capacity(3);
     notes.extend(suggestion.map(did_you_mean_note));
+    notes.extend(part.map(|part| DiagnosticNote {
+        span: None,
+        message: part.written.to_owned(),
+    }));
     notes.push(DiagnosticNote {
         span: None,
         message: if candidates.is_empty() {

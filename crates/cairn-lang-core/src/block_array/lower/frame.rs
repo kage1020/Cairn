@@ -2,15 +2,15 @@
 //! (`spec/materials-themes` "Selector bindings").
 
 use crate::block_array::BlockState;
-use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
 
 use super::canvas::{Canvas, LazySlot, ScopePalette};
 use super::members::StructCtx;
+use super::opened_wall::{Masonry, OpenedWall};
 
-/// One rectangle an opening cut, in the wall-local columns and rows of its side.
+/// One rectangle an opening cut, in the columns and rows of its wall.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Cut {
-    pub(super) side: WallSide,
+    pub(super) wall: OpenedWall,
     pub(super) offset: u32,
     pub(super) y_start: u32,
     pub(super) width: u32,
@@ -25,28 +25,18 @@ impl Cut {
     }
 
     /// The cells one step round the rectangle, in the wall course that holds it and off the
-    /// wall's two end columns, which it shares with the walls round each corner.
+    /// columns its wall shares with another.
     fn ring(self, ctx: &StructCtx<'_>) -> Vec<(u32, u32, u32)> {
-        let Some((bottom, top)) = ctx.wall_column.course_at(self.y_start) else {
+        let Some((bottom, top)) = self.wall.course_at(self.y_start, ctx) else {
             return Vec::new();
         };
-        let len = wall_length(self.side, ctx.interior_w, ctx.interior_h);
+        let own = self.wall.own_columns(ctx);
         let last_row = self.y_start.saturating_add(self.height.saturating_sub(1));
         let rows = self.y_start.saturating_sub(1).max(bottom)..=last_row.saturating_add(1).min(top);
         let columns = self.offset.saturating_sub(1)..=self.offset.saturating_add(self.width);
         rows.flat_map(|v| columns.clone().map(move |u| (u, v)))
-            .filter(|&(u, v)| 0 < u && u.saturating_add(1) < len && !self.holds(u, v))
-            .filter_map(|(u, v)| {
-                wall_local_to_grid(
-                    self.side,
-                    u,
-                    v,
-                    ctx.overhang,
-                    ctx.interior_w,
-                    ctx.interior_h,
-                    ctx.dims,
-                )
-            })
+            .filter(|&(u, v)| own.contains(&u) && !self.holds(u, v))
+            .filter_map(|(u, v)| self.wall.cell(u, v, ctx))
             .collect()
     }
 }
@@ -69,27 +59,38 @@ impl Frame {
     }
 }
 
-/// Lay each of `frames`, in paint-list order, on the cells of the ring round its openings that a
-/// member of `walls` held once every opening was cut.
+/// Lay each of `frames`, in paint-list order, on the cells of the ring round its openings that
+/// their wall held once every opening was cut.
 pub(super) fn lay_frames(
     frames: Vec<Frame>,
-    walls: &[u32],
+    masonry: &Masonry,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
 ) {
-    let wall_cells = canvas.cells_owned_by(walls);
-    for Frame {
-        member,
-        mut slot,
-        cuts,
-    } in frames
-    {
-        let mut member_canvas = canvas.for_frame(member);
-        for cell in cuts.into_iter().flat_map(|cut| cut.ring(ctx)) {
-            if wall_cells.contains(&cell) {
-                member_canvas.paint(cell, || slot.intern(palette));
-            }
+    // Read before any is laid, as a frame takes the cells it is laid on from their wall.
+    let rings: Vec<Vec<_>> = frames
+        .iter()
+        .map(|frame| {
+            let of_wall = |cut: &Cut, cell| {
+                canvas
+                    .owner_at(cell)
+                    .is_some_and(|owner| cut.wall.is_built_by(owner, masonry))
+            };
+            frame
+                .cuts
+                .iter()
+                .flat_map(|cut| {
+                    let ring = cut.ring(ctx).into_iter();
+                    ring.filter(move |&cell| of_wall(cut, cell))
+                })
+                .collect()
+        })
+        .collect();
+    for (mut frame, ring) in frames.into_iter().zip(rings) {
+        let mut member_canvas = canvas.for_frame(frame.member);
+        for cell in ring {
+            member_canvas.paint(cell, || frame.slot.intern(palette));
         }
     }
 }

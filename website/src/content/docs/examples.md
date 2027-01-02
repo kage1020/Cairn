@@ -5,7 +5,7 @@ description: Worked .crn files, from whole builds to small files that put one pa
 
 Every file lives in [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples). The first
 group is whole builds, furnished and made to be walked into. The rest are intentionally minimal,
-one part of the language to a file, and the [Tutorial](/tutorial/) walks through the four under
+one part of the language to a file, and the [Tutorial](/tutorial/) walks through the five under
 [Start here](#start-here).
 
 > Every file here compiles with the current compiler, and a file with `logic` gets its circuit built
@@ -33,6 +33,7 @@ lockfile lists the origin of each.
 |---|---|
 | [`cottage.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cottage.crn) | The minimum useful build: `struct`, `theme`, slots. |
 | [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) | Abstract material tokens, per-floor `level`, override-promotion. |
+| [`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) | Three rooms on one floor: inner walls from `fill`, a door and a window cut in them by the wall's `id=`, and an `arch` as the wide way into the kitchen. |
 | [`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn) | Logical redstone: signal binding, `circuit` region, assertions. |
 | [`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn) | Multi-building with `site` and topological `connect`. |
 
