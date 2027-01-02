@@ -8,13 +8,13 @@ Cairn は Minecraft の建築物を記述するための言語です。「丸石
 
 ## インストール
 
+各[リリース](https://github.com/kage1020/Cairn/releases/latest)に、Windows・macOS・Linux 向けのビルド済みアーカイブを添付しています。自分のシステムのものを取ってきて `cairn` に `PATH` を通すコマンドは、[インストールのページ](https://cairn.kage1020.com/ja/install/)にあります。Rust が入っていれば、1 つのコマンドでビルドできます。
+
 ```sh
 cargo install cairn-lang-cli
 ```
 
-これで `cairn` コマンドが使えるようになります。
-
-Linux・macOS・Windows (`x86_64` と `aarch64`) 向けのビルド済みアーカイブも、各[リリース](https://github.com/kage1020/Cairn/releases)に添付しています。アーカイブには `cairn` と言語サーバー `cairn-lsp` の両方が入っています。Windows `aarch64` 版を除くすべてのアーカイブに sigstore の署名が付きます (Windows `aarch64` 向けには cosign のバイナリがないためです)。2026.12.0 からは [VS Code 拡張](editors/vscode/)も `cairn-lang-<version>.vsix` としてリリースに添付し、同じファイルを Visual Studio Marketplace と Open VSX に公開します。
+アーカイブは `x86_64` と `aarch64` 向けで、`cairn` と言語サーバー `cairn-lsp` の両方が入っています。Windows `aarch64` 版を除くすべてのアーカイブに sigstore の署名が付きます (Windows `aarch64` 向けには cosign のバイナリがないためです)。2026.12.0 からは [VS Code 拡張](editors/vscode/)も `cairn-lang-<version>.vsix` としてリリースに添付し、同じファイルを Visual Studio Marketplace と Open VSX に公開します。
 
 リポジトリから直接ビルドする場合は `cargo build --release` を実行してください。両方のバイナリが `target/release/` に出力されます。
 
@@ -59,6 +59,8 @@ cairn compile cottage.crn --edition java --target 1.21.4
 cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
 ```
 
+これは Linux での場所です。Windows では `%APPDATA%\.minecraft\saves`、macOS では `~/Library/Application Support/minecraft/saves` にワールドがあります。
+
 別のリリースで保存したワールドには、`cairn install` は構造を入れず、当てはまるターゲットがあれば再コンパイルに使う `--target` を示します。ゲームは自分より新しい構造を読めず、古い構造は欠落を伴うアップグレードでしか読めないので、古い構造は `--allow-cross-version` を付けたときだけ入れます。
 
 同じファイルを Bedrock 向けにもビルドできます。
@@ -67,7 +69,7 @@ cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
 cairn compile cottage.crn --edition bedrock --target 1.21.60
 ```
 
-今度は `cottage.mcstructure` ができます。ソースは 1 文字も変えていません。エディションはコンパイル時に指定するもので、エディションごとに書き方が変わるわけではないからです。階段の角の形のように Bedrock では表現できないものがあれば、黙って捨てずにそのことを報告します。
+今度は `cottage.mcstructure` ができます。Bedrock のワールドには、ストラクチャーブロックかビヘイビアーパックで[入れます](https://cairn.kage1020.com/ja/worlds/#bedrock-版)。ソースは 1 文字も変えていません。エディションはコンパイル時に指定するもので、エディションごとに書き方が変わるわけではないからです。階段の角の形のように Bedrock では表現できないものがあれば、黙って捨てずにそのことを報告します。
 
 ## ビルドする前に
 

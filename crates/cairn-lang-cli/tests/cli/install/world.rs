@@ -284,8 +284,8 @@ fn a_bedrock_world_is_refused() {
         "error[E_INSTALL_EDITION_UNSUPPORTED]: `saves/Bedrock` is a Bedrock world, last opened \
          with 1.21.60\n  note: `cairn install` installs into Java worlds; a Bedrock world keeps \
          the structures it saves in its database, and loads none from files in its folder\n  \
-         fix: compile with `--edition bedrock` and put the `.mcstructure` in a behavior pack's \
-         `structures` folder, which `/structure load` reads\n"
+         fix: compile with `--edition bedrock`, and load the `.mcstructure` with a structure \
+         block or from a behavior pack; `cairn docs worlds` says how\n"
     );
     assert!(!saves.path().join(&world).join("generated").exists());
 }

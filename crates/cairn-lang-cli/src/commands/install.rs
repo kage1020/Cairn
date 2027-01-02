@@ -647,8 +647,8 @@ fn report_world(world: &Path, err: &LevelDatError) {
                  structures it saves in its database, and loads none from files in its folder"
             );
             errln!(
-                "  fix: compile with `--edition bedrock` and put the `.mcstructure` in a behavior \
-                 pack's `structures` folder, which `/structure load` reads"
+                "  fix: compile with `--edition bedrock`, and load the `.mcstructure` with a \
+                 structure block or from a behavior pack; `cairn docs worlds` says how"
             );
         }
         LevelDatError::Missing if world.is_file() && world.ends_with(LEVEL_DAT) => {
@@ -784,16 +784,17 @@ fn report_structure_file(
             "error[E_INSTALL_EDITION_UNSUPPORTED]: {shown} {err}, and `cairn install` installs \
              Java structure files"
         );
-        match recompile_target(pack, world.version.data_version) {
-            Some(row) => errln!(
-                "  fix: compile its source with `--edition java --target {}` and install the \
-                 `.nbt` it writes",
-                row.mc_version,
-            ),
-            None => errln!(
-                "  fix: compile its source with `--edition java` and install the `.nbt` it writes"
-            ),
-        }
+        errln!(
+            "  note: a Bedrock world takes it from a structure block's Import button or a behavior \
+             pack; `cairn docs worlds` says how"
+        );
+        let target = recompile_target(pack, world.version.data_version)
+            .map(|row| format!(" --target {}", row.mc_version))
+            .unwrap_or_default();
+        errln!(
+            "  fix: for this Java world, compile its source with `--edition java{target}` and \
+             install the `.nbt` it writes"
+        );
         return;
     }
     if matches!(err, StructureFileError::Schematic(_)) {

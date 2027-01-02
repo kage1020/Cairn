@@ -8,13 +8,16 @@ hero:
     light: ../../../assets/hero.light.svg
     dark: ../../../assets/hero.dark.svg
   actions:
-    - text: イントロダクションを読む
-      link: /ja/introduction/
+    - text: インストール
+      link: /ja/install/
       icon: right-arrow
       variant: primary
     - text: チュートリアル
       link: /ja/tutorial/
       icon: open-book
+    - text: イントロダクション
+      link: /ja/introduction/
+      icon: information
     - text: 仕様書
       link: /ja/spec/
       icon: document
@@ -71,9 +74,13 @@ struct cottage size=9x7
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
+[`cairn` をインストール](/ja/install/)し、これを `cottage.crn` という名前で保存して、遊んでいる Minecraft に合わせてコンパイルします。
+
 ```sh
 cairn compile cottage.crn --edition java --target 1.21.4
 ```
+
+できた `cottage.nbt` は、もう 1 つコマンドを実行すれば[ワールドに入ります](/ja/worlds/)。[プレイグラウンド](/ja/playground/)なら、何もインストールせずに同じ家をブラウザで見られます。
 
 ## ステータス
 

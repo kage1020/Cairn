@@ -15,3 +15,4 @@ mod limits;
 mod lower;
 mod parse;
 mod synth;
+mod walkthrough;

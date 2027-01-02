@@ -8,13 +8,16 @@ hero:
     light: ../../assets/hero.light.svg
     dark: ../../assets/hero.dark.svg
   actions:
-    - text: Read the introduction
-      link: /introduction/
+    - text: Install
+      link: /install/
       icon: right-arrow
       variant: primary
     - text: Tutorial
       link: /tutorial/
       icon: open-book
+    - text: Introduction
+      link: /introduction/
+      icon: information
     - text: Specification
       link: /spec/
       icon: document
@@ -84,9 +87,14 @@ struct cottage size=9x7
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
+[Install `cairn`](/install/), save this as `cottage.crn`, and compile it for the Minecraft you play:
+
 ```sh
 cairn compile cottage.crn --edition java --target 1.21.4
 ```
+
+That writes `cottage.nbt`, which goes [into a world](/worlds/) with one more command. The
+[playground](/playground/) shows the same house in the browser, with nothing installed.
 
 ## Status
 

@@ -154,8 +154,10 @@ fn a_bedrock_mcstructure_is_refused() {
     assert_eq!(
         run.stderr,
         "error[E_INSTALL_EDITION_UNSUPPORTED]: `1.21.60/cottage.mcstructure` is a Bedrock \
-         `.mcstructure`, and `cairn install` installs Java structure files\n  fix: compile its \
-         source with `--edition java --target 1.20.4` and install the `.nbt` it writes\n"
+         `.mcstructure`, and `cairn install` installs Java structure files\n  note: a Bedrock \
+         world takes it from a structure block's Import button or a behavior pack; `cairn docs \
+         worlds` says how\n  fix: for this Java world, compile its source with `--edition java \
+         --target 1.20.4` and install the `.nbt` it writes\n"
     );
     assert!(!saves.path().join(&world).join("generated").exists());
 }

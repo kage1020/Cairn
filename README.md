@@ -8,13 +8,13 @@ A cairn is a stack of stones raised to mark a place. So is a Minecraft build.
 
 ## Install
 
+Every [release](https://github.com/kage1020/Cairn/releases/latest) attaches a prebuilt archive for Windows, macOS and Linux, and the [install page](https://cairn.kage1020.com/install/) has the commands that fetch the one for your system and put `cairn` on your `PATH`. With Rust installed, one command builds it:
+
 ```sh
 cargo install cairn-lang-cli
 ```
 
-That installs the `cairn` binary.
-
-Every [release](https://github.com/kage1020/Cairn/releases) also attaches prebuilt archives for Linux, macOS, and Windows (`x86_64` and `aarch64`). Each archive contains `cairn` and the `cairn-lsp` language server. All but the Windows `aarch64` archive carry a sigstore bundle; cosign ships no binary for that platform. From 2026.12.0, each release also attaches the [VS Code extension](editors/vscode/) as `cairn-lang-<version>.vsix` and publishes that file to the Visual Studio Marketplace and Open VSX.
+Each archive, for `x86_64` or `aarch64`, contains `cairn` and the `cairn-lsp` language server. All but the Windows `aarch64` archive carry a sigstore bundle; cosign ships no binary for that platform. From 2026.12.0, each release also attaches the [VS Code extension](editors/vscode/) as `cairn-lang-<version>.vsix` and publishes that file to the Visual Studio Marketplace and Open VSX.
 
 From a checkout, `cargo build --release` puts both binaries in `target/release/`.
 
@@ -59,6 +59,8 @@ Put the structure into a Java world saved by 1.21.4, and `/place template minecr
 cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
 ```
 
+That is where Linux keeps worlds. On Windows they are in `%APPDATA%\.minecraft\saves`, and on macOS in `~/Library/Application Support/minecraft/saves`.
+
 Into a world saved by another release, `cairn install` refuses the file and names the `--target` to recompile at, where one fits: the game cannot read a structure newer than itself, and upgrades an older one only with losses, so an older one goes in only with `--allow-cross-version`.
 
 The same file builds for Bedrock:
@@ -67,7 +69,7 @@ The same file builds for Bedrock:
 cairn compile cottage.crn --edition bedrock --target 1.21.60
 ```
 
-This writes `cottage.mcstructure`. Nothing in the source changed — the edition is a flag, not a dialect. Where Bedrock genuinely cannot express something (stair corner shapes, for one), the compile says so rather than quietly dropping it.
+This writes `cottage.mcstructure`, which a structure block or a behavior pack [takes into a Bedrock world](https://cairn.kage1020.com/worlds/#bedrock-edition). Nothing in the source changed — the edition is a flag, not a dialect. Where Bedrock genuinely cannot express something (stair corner shapes, for one), the compile says so rather than quietly dropping it.
 
 ## Before you build
 

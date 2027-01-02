@@ -142,6 +142,9 @@ jobs:
         env:
           CARGO_TERM_COLOR: always
           TARGET: ${{ matrix.target }}
+          # Without it the Windows binaries need the Visual C++ runtime, which a clean Windows lacks.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked --bin cairn --bin cairn-lsp --target "$TARGET"
 
       - name: Stage binaries
