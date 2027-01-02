@@ -243,7 +243,7 @@ The volume a struct lowers into is derived, never written:
 ```
 Dims.x = size.W + 2 × overhang
 Dims.z = size.H + 2 × overhang
-Dims.y = void + max(1 + wall_top + roof_extra, imported)
+Dims.y = void + max(1 + wall_top + roof_extra, built)
 ```
 
 Each term counts only the members that will paint:
@@ -255,9 +255,10 @@ Each term counts only the members that will paint:
   lie under a roof, whose rise already holds them.
 - `roof_extra`: the tallest per-kind contribution from [§4.3](#43-gable-roof-voxel-rules)–[§4.6](#46-flat-roof-voxel-rules).
 - `1`: the base plane, which every struct has.
-- `imported`: one more than the highest row an `origin=imported` raw member names, the last copy of
-  its `raw_repeat` included, `N` being the enclosing level's offset ([Materials and Themes
-  §7.4](/spec/materials-themes/#74-raw-blocks)), and `0` with none.
+- `built`: one more than the highest row that a `floor` whose `mat_slot=` resolves lies on, or that
+  an `origin=imported` raw member names, the last copy of its `raw_repeat` included, `N` being the
+  enclosing level's offset ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)), and
+  `0` with none.
 - `void`: the layers a `circuit` line reserves under the base plane once the struct's logic lays a
   circuit in them, raising every other row by as many, while a `def` placed in a `site` has its
   origin lowered by as many ([Redstone §14.5](/spec/redstone/#145-place-and-route)), and `0`
@@ -274,23 +275,34 @@ hold air, and so do the layers under the base plane, where the circuit counts on
 Members inside a `level` count in each, at their offset: `walls height=3` written directly gives
 `Dims.y = 4`, and the same walls under `level y=5` give `Dims.y = 9` (`1 + 5 + 3`).
 
-**Not every role lowers at a non-zero offset.** `walls`, `door`, `window`, `stair`, `beam`,
-`column`, `arch`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, every sensor and actuator, the
-Tier 0 parts, every entity, `hologram`, a `place` in a body, `fill`, `raw_block` and `raw_fill`,
-under a `raw_repeat` or not, read `N` as the base their geometry is measured from, except that a
-`beam` over an opening lies where its opening's `level` puts it. A `floor` and a `roof` are planes a
-struct has one of, and what one under a raised `level` builds is reserved for a later extension:
-under `level y=N` with `N > 0` each fires `W_DEFERRED_MEMBER` and lowers to nothing.
+Every role but two reads `N` as the base its geometry is measured from: a `beam` over an opening lies
+where its opening's `level` puts it, and a `roof` seats as below.
 
-**A member that does not paint does not size the volume.** The `overhang=` of a roof under
-`level y=N` with `N > 0` does not widen the footprint, and its height does not raise `Dims.y`; under
-`level y=0` the roof draws, and widens and raises the volume as one in the body does. The same
-holds for every way a member drops out: a `roof` with no `kind=`, a `shed` with no `slope_to=`
-and a `roof` whose `footprint=` or `bounds=` takes a value other than its one
-([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls`
-whose material does not resolve do not raise `Dims.y`.
+**A `floor` is a plane on its `level`'s base row**, row `N`, over the `size=` footprint. Massing lays
+it in every cell of that row but these:
 
-The material half applies to `walls` and not to `roof`, because a roof whose `mat_slot=` does not
+- a cell of the wall ring, when the walls hold row `N`. Over `walls height=4`, a `floor` under
+  `level y=4` lies inside the room, and one under `level y=5`, where no wall holds the row, covers
+  the whole footprint;
+- a cell the roof's slope has come in past, above the lowest cell the roof draws over that column,
+  and a cell of the ring that `to_roof=true` carries up to the roof
+  ([§4.3](#43-gable-roof-voxel-rules)). A `floor` among the slopes is an attic's, and keeps inside
+  them. Above the roof's last row nothing is left out.
+
+**A struct has one roof plane**, and it seats on the wall top wherever the `roof` is written. A
+`roof` in the body, or under `level y=0`, is the one that draws. In a struct with none there, the
+`roof` under the highest `level` that has one draws, as if written in the body. A `roof` under any
+other raised `level` covers a lower storey, which is reserved for a later extension: it fires
+`W_DEFERRED_MEMBER` and lowers to nothing.
+
+**A member that does not paint does not size the volume.** The `overhang=` of a `roof` over a lower
+storey does not widen the footprint, and its height does not raise `Dims.y`. The same holds for
+every way a member drops out: a `roof` with no `kind=`, a `shed` with no `slope_to=` and a `roof`
+whose `footprint=` or `bounds=` takes a value other than its one
+([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls` or
+a `floor` whose material does not resolve do not raise `Dims.y`.
+
+The material half applies to `walls` and `floor` and not to `roof`, because a roof whose `mat_slot=` does not
 resolve falls back to a material of its own and still draws. A themeless struct shows the asymmetry:
 its walls are not built and take up no rows, while a `roof kind=gable` over them still draws, seated
 where it would sit with no walls at all.

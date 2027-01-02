@@ -529,6 +529,7 @@ fn a_warning_at_every_version_leaves_every_target_buildable() {
          \x20\x20slot floor -> @cobblestone\n\n\
          struct hut size=5x5\n\
          \x20\x20floor mat_slot=floor\n\
+         \x20\x20roof kind=flat\n\
          \x20\x20level y=1\n\
          \x20\x20\x20\x20roof kind=flat\n",
     )
@@ -539,7 +540,7 @@ fn a_warning_at_every_version_leaves_every_target_buildable() {
     assert_eq!(
         strings(entry, "buildable"),
         strings(entry, "considered"),
-        "a roof that lowering does not draw under a raised `level` is a warning, not a refusal",
+        "a roof that lowering does not draw over a lower storey is a warning, not a refusal",
     );
 }
 

@@ -1,13 +1,18 @@
 //! `level y=N` grouping does not change what its members mean: a painted member lowers as if
 //! written in the body, and a deferred one as if never written.
 
-use cairn_lang_core::block_array::BlockArrayIr;
+use std::collections::BTreeSet;
 
-use crate::common::{codes, lowered, notes, only_structure};
+use cairn_lang_core::block_array::{BlockArray, BlockArrayIr};
+
+use crate::common::{blocks_where, codes, layer, lowered, notes, only_structure};
 
 fn defer_reasons(ir: &BlockArrayIr) -> Vec<String> {
     ir.diagnostics.iter().map(|d| d.primary.clone()).collect()
 }
+
+/// What a roof left unbuilt for one over a higher storey draws.
+const LOWER_ROOF: &str = "a `roof` over a lower storey is not yet supported";
 
 /// A theme binding the members' slots, and a struct header wide enough for a roof ridge.
 const PRELUDE: &str = "theme t:\n  \
@@ -57,62 +62,137 @@ fn a_floor_under_level_zero_builds_what_the_same_floor_in_the_body_builds() {
 }
 
 #[test]
-fn a_deferred_roof_under_a_raised_level_does_not_inflate_the_volume() {
-    let with_roof = lowered(&source(
-        "\n  level id=upper y=5\n    roof kind=gable mat_slot=roof overhang=1\n",
-    ));
-    let without = lowered(&source(""));
+fn a_deferred_roof_under_a_lower_level_does_not_inflate_the_volume() {
+    let upper = "\n  level id=upper y=5\n    roof kind=flat mat_slot=roof\n";
+    let with_roof = lowered(&source(&format!(
+        "\n  level id=mid y=2\n    roof kind=gable mat_slot=roof overhang=1\n{upper}"
+    )));
+    let without = lowered(&source(upper));
 
     assert_eq!(only_structure(&with_roof), only_structure(&without));
-    assert_eq!(
-        defer_reasons(&with_roof),
-        vec!["level-scoped `roof` is not yet supported".to_owned()],
-    );
+    assert_eq!(defer_reasons(&with_roof), [LOWER_ROOF]);
 }
 
 #[test]
-fn a_deferred_floor_under_a_raised_level_does_not_inflate_the_volume() {
-    let with_floor = lowered(&source("\n  level id=upper y=5\n    floor mat_slot=deck\n"));
-    let without = lowered(&source(""));
+fn a_roof_under_the_highest_level_builds_what_the_same_roof_in_the_body_builds() {
+    let walls = "level id=upper y=4\n    walls mat_slot=wall height=2\n";
+    let roof = "roof kind=gable mat_slot=roof overhang=1\n";
+    let nested = lowered(&source(&format!("\n  {walls}    {roof}")));
+    let direct = lowered(&source(&format!("  {roof}\n  {walls}")));
 
-    assert_eq!(only_structure(&with_floor), only_structure(&without));
-    assert_eq!(
-        defer_reasons(&with_floor),
-        vec!["level-scoped `floor` is not yet supported".to_owned()],
-    );
+    assert_eq!(only_structure(&nested), only_structure(&direct));
+    assert_eq!(defer_reasons(&nested), Vec::<String>::new());
+    assert_eq!(only_structure(&nested).dims.y, 7 + 5);
 }
 
-#[test]
-fn a_floor_or_roof_under_a_raised_level_says_how_to_build_it_in_the_body() {
-    let ir = lowered(&source(
-        "\n  level id=upper y=5\n    floor mat_slot=deck\n    \
-         roof kind=gable mat_slot=roof overhang=1\n",
-    ));
-    let found: Vec<(&str, Vec<&str>)> = ir
-        .diagnostics
-        .iter()
-        .map(|d| (d.primary.as_str(), notes(d)))
+/// The rows of `array` holding a plank, each with its [`layer`].
+fn planked(array: &BlockArray) -> Vec<(u32, Vec<String>)> {
+    let rows: BTreeSet<u32> = blocks_where(array, |id| id == "minecraft:oak_planks")
+        .into_iter()
+        .map(|((_, y, _), _)| y)
         .collect();
+    rows.into_iter().map(|y| (y, layer(array, y))).collect()
+}
+
+#[test]
+fn a_floor_under_a_raised_level_lies_on_the_levels_base_row_inside_the_walls() {
+    let ir = lowered(&source("\n  level id=upper y=2\n    floor mat_slot=deck\n"));
+    assert_eq!(defer_reasons(&ir), Vec::<String>::new());
+    let array = only_structure(&ir);
+    assert_eq!(array.dims.y, 4);
     assert_eq!(
-        found,
-        [
-            (
-                "level-scoped `floor` is not yet supported",
-                vec![
-                    "a `floor` under a raised `level` is reserved for a later extension; lay it \
-                     with a `fill` across the `level`'s base row",
-                ],
-            ),
-            (
-                "level-scoped `roof` is not yet supported",
-                vec![
-                    "a `roof` under a raised `level` is reserved for a later extension; write the \
-                     `roof` in the body, where it seats on the tallest walls, those under a \
-                     `level` included",
-                ],
-            ),
-        ],
+        planked(array),
+        [(
+            2,
+            [
+                "#########",
+                "#+++++++#",
+                "#+++++++#",
+                "#+++++++#",
+                "#+++++++#",
+                "#+++++++#",
+                "#########",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+        )],
     );
+}
+
+#[test]
+fn a_floor_between_two_storeys_of_walls_covers_the_footprint() {
+    let ir = lowered(&source(
+        "\n  level id=upper y=4\n    walls mat_slot=wall height=2\n    floor mat_slot=deck\n",
+    ));
+    assert_eq!(defer_reasons(&ir), Vec::<String>::new());
+    assert_eq!(
+        planked(only_structure(&ir)),
+        [(4, vec!["+++++++++".to_owned(); 7])],
+    );
+}
+
+#[test]
+fn a_floor_over_every_wall_raises_the_volume_to_its_own_row() {
+    let ir = lowered(&source("\n  level id=deck y=5\n    floor mat_slot=deck\n"));
+    assert_eq!(defer_reasons(&ir), Vec::<String>::new());
+    let array = only_structure(&ir);
+    assert_eq!(array.dims.y, 6);
+    assert_eq!(planked(array), [(5, vec!["+++++++++".to_owned(); 7])]);
+}
+
+#[test]
+fn an_attic_floor_stops_at_the_slopes_of_the_roof_and_at_the_walls_carried_up_to_it() {
+    let attic = "  roof kind=gable mat_slot=roof\n\n  level id=attic y=5\n    \
+                 floor mat_slot=deck\n";
+    let open = source(attic);
+    let carried = open.replace("height=3", "height=3 to_roof=true");
+    for (src, gable_end) in [(open, "+++++++++"), (carried, "#+++++++#")] {
+        let ir = lowered(&src);
+        assert_eq!(defer_reasons(&ir), Vec::<String>::new());
+        let eave = "sssssssss";
+        assert_eq!(
+            planked(only_structure(&ir)),
+            [(
+                5,
+                [
+                    ".........",
+                    eave,
+                    gable_end,
+                    gable_end,
+                    gable_end,
+                    eave,
+                    ".........",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+            )],
+        );
+    }
+}
+
+#[test]
+fn a_roof_over_a_lower_storey_says_which_roof_is_built() {
+    let low = "\n  level id=low y=1\n    roof kind=gable mat_slot=roof\n";
+    let lay_it = "a second roof, over a lower storey, is reserved for a later extension, so remove \
+                  this one or lay it with a `fill`";
+    for (higher, built) in [
+        ("  roof kind=flat mat_slot=roof\n", "the `roof` in the body"),
+        (
+            "  level id=up y=3\n    roof kind=flat mat_slot=roof\n",
+            "the `roof` under `level y=3`",
+        ),
+    ] {
+        let ir = lowered(&source(&format!("{higher}{low}")));
+        let found: Vec<(&str, Vec<&str>)> = ir
+            .diagnostics
+            .iter()
+            .map(|d| (d.primary.as_str(), notes(d)))
+            .collect();
+        let note = format!(
+            "a struct's `roof` seats on its tallest walls, and this one has {built}; {lay_it}"
+        );
+        assert_eq!(found, [(LOWER_ROOF, vec![note.as_str()])]);
+    }
 }
 
 #[test]
@@ -143,21 +223,19 @@ fn a_raised_level_still_paints_the_roles_that_have_a_lowering_at_an_offset() {
 
 #[test]
 fn dropping_one_member_of_a_raised_level_keeps_its_siblings() {
-    let mixed = lowered(&source(
-        "\n  level id=upper y=4\n    \
-         roof kind=gable mat_slot=roof overhang=1\n    \
-         walls id=upper_shell mat_slot=wall height=2\n",
-    ));
-    let siblings_only = lowered(&source(
-        "\n  level id=upper y=4\n    walls id=upper_shell mat_slot=wall height=2\n",
-    ));
+    let roof = "  roof kind=flat mat_slot=roof\n";
+    let walls = "walls id=upper_shell mat_slot=wall height=2\n";
+    let mixed = lowered(&source(&format!(
+        "{roof}\n  level id=upper y=4\n    \
+         roof kind=gable mat_slot=roof overhang=1\n    {walls}",
+    )));
+    let siblings_only = lowered(&source(&format!(
+        "{roof}\n  level id=upper y=4\n    {walls}"
+    )));
 
     assert_eq!(only_structure(&mixed), only_structure(&siblings_only));
-    assert_eq!(
-        defer_reasons(&mixed),
-        vec!["level-scoped `roof` is not yet supported".to_owned()],
-    );
-    assert_eq!(only_structure(&mixed).dims.y, 7);
+    assert_eq!(defer_reasons(&mixed), [LOWER_ROOF]);
+    assert_eq!(only_structure(&mixed).dims.y, 8);
 }
 
 #[test]
@@ -184,13 +262,11 @@ fn a_level_scoped_roofs_overhang_is_validated_exactly_once() {
 fn a_malformed_overhang_on_a_dropped_roof_is_not_read_at_all() {
     // `spec/lint` "Error vs warning" names this exception to reporting unreadable values.
     let ir = lowered(&source(
-        "\n  level id=upper y=5\n    roof kind=gable mat_slot=roof overhang=nope\n",
+        "  roof kind=flat mat_slot=roof\n\n  \
+         level id=upper y=5\n    roof kind=gable mat_slot=roof overhang=nope\n",
     ));
 
-    assert_eq!(
-        defer_reasons(&ir),
-        vec!["level-scoped `roof` is not yet supported".to_owned()],
-    );
+    assert_eq!(defer_reasons(&ir), [LOWER_ROOF]);
 }
 
 #[test]
@@ -227,7 +303,7 @@ fn findings_are_reported_in_source_order_not_pass_order() {
         defer_reasons(&ir),
         vec![
             "unknown roof `kind=bogus` (expected one of gable, shed, hip, flat)".to_owned(),
-            "level-scoped `roof` is not yet supported".to_owned(),
+            LOWER_ROOF.to_owned(),
         ],
     );
 }

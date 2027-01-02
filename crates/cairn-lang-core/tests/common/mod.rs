@@ -554,8 +554,8 @@ pub fn bin(members: &str) -> String {
 }
 
 /// Row `y` of `array`, one string per `z`, one character per `x`: `.` air, `_` a structure void,
-/// `~` water, `#` cobblestone, `=` stone, `p` a pane, `c` a chest, `s` a stair, each upper-case
-/// when waterlogged.
+/// `~` water, `#` cobblestone, `=` stone, `+` oak planks, `p` a pane, `c` a chest, `s` a stair, each
+/// upper-case when waterlogged.
 ///
 /// # Panics
 ///
@@ -573,9 +573,10 @@ pub fn layer(array: &BlockArray, y: u32) -> Vec<String> {
                         "minecraft:water" => '~',
                         "minecraft:cobblestone" => '#',
                         "minecraft:stone" => '=',
+                        "minecraft:oak_planks" => '+',
                         "minecraft:glass_pane" => 'p',
                         "minecraft:chest" => 'c',
-                        "minecraft:oak_stairs" => 's',
+                        "minecraft:oak_stairs" | "minecraft:spruce_stairs" => 's',
                         other => {
                             panic!("({x}, {y}, {z}) holds `{other}`, which `layer` has no mark for")
                         }

@@ -564,12 +564,13 @@ fn a_structure_that_cannot_be_read_is_refused_ahead_of_a_source_that_does_not_pa
 #[test]
 fn a_partial_build_is_refused_in_either_format() {
     let (tmp, _src, artifact) = built_hut();
-    // `nada`'s one member does not lower under a raised `level`, so `b` builds nothing.
+    // `nada`'s one member is a plate whose slot binds a state, so `b` builds nothing.
     let partial = write_source(
         tmp.path(),
         "partial.crn",
-        "theme t:\n  slot floor -> @stone\n\ndef box size=3x3:\n  floor mat_slot=floor\n\n\
-         def nada size=3x3:\n  level y=1\n    floor mat_slot=floor\n\nsite s:\n  \
+        "theme t:\n  slot floor -> @stone\n  slot plate -> @oak_pressure_plate[powered=false]\n\n\
+         def box size=3x3:\n  floor mat_slot=floor\n\ndef nada size=3x3:\n  \
+         pressure_plate at=inside.front offset=1 mat_slot=plate\n\nsite s:\n  \
          place id=a use=box theme=t at=origin\n  place id=b use=nada theme=t east_of=a gap=2\n",
     );
     let run = diff_blocks(&[&artifact, &partial]);
@@ -577,7 +578,7 @@ fn a_partial_build_is_refused_in_either_format() {
     assert_stream(
         &run.stderr,
         &[
-            (9, 5, "warning", "W_DEFERRED_MEMBER"),
+            (9, 3, "warning", "W_DEFERRED_MEMBER"),
             (0, 0, "error", "E_PARTIAL_BUILD"),
         ],
     );

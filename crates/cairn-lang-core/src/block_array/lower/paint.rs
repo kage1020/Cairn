@@ -31,7 +31,7 @@ use super::sign::fill_sign;
 use super::stair::fill_stair;
 use super::standing::{fill_armor_stand, fill_spawn, fill_trade, fill_villager};
 use super::trapdoor::fill_trapdoor;
-use super::walls::fill_walls;
+use super::walls::{closed_columns, fill_walls};
 use super::window::fill_window;
 
 /// What the openings phase leaves to finish once every opening is cut.
@@ -59,11 +59,10 @@ pub(super) fn paint_member(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     match &member.role {
-        // `flatten_members` drops a `floor` at a non-zero offset, so this is the ground plane.
-        MemberRole::Floor => fill_floor(member, ctx, palette, canvas, diagnostics),
+        MemberRole::Floor => fill_floor(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Walls => fill_walls(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Fill => fill_material(member, y_offset, ctx, palette, canvas, diagnostics),
-        // `flatten_members` drops a `roof` at a non-zero offset, so this is the struct's plane.
+        // A roof seats on the tallest walls, whichever `level` writes it.
         MemberRole::Roof => fill_roof(member, ctx, palette, canvas, diagnostics),
         MemberRole::Stair => fill_stair(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Beam => fill_beam(member, y_offset, ctx, palette, canvas, diagnostics),
@@ -226,8 +225,11 @@ pub(super) fn paint_member(
     }
 }
 
+/// Lay a `floor` on its level's base row, over every cell of the footprint no wall holds there and
+/// no slope of the roof passes under (`spec/compilation` "Level grouping and volume derivation").
 fn fill_floor(
     member: &Member,
+    y: u32,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
@@ -243,13 +245,15 @@ fn fill_floor(
     ) else {
         return;
     };
-    let y = 0;
     canvas.declare(Declared::boxed(ctx.footprint_box(y, y), None));
+    let closed = closed_columns(y, ctx);
     for z_local in 0..ctx.interior_h {
         for x_local in 0..ctx.interior_w {
             let x = ctx.overhang + x_local;
             let z = ctx.overhang + z_local;
-            canvas.paint((x, y, z), || idx);
+            if !closed.contains(&(x, z)) {
+                canvas.paint((x, y, z), || idx);
+            }
         }
     }
 }

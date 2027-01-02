@@ -48,6 +48,8 @@ pub(super) struct StructCtx<'a> {
     pub(super) wall_column: WallColumn,
     /// The `(level y, height)` of each `walls` member that paints.
     pub(super) painting_walls: Vec<(u32, u32)>,
+    /// Whether the walls that end at [`Self::wall_top`] carry on up to the roof.
+    pub(super) walls_rise: bool,
     /// The struct as written, which a member's own line is judged against.
     pub(super) written: Written,
     /// The span start of each member a well-formed actuator patch binds a signal to.
@@ -305,6 +307,7 @@ pub(super) fn flatten_members<'a>(
 ) -> (Vec<(u32, &'a Member)>, Repeats) {
     let mut out: Vec<(u32, &'a Member)> = Vec::new();
     let mut repeats = Repeats::new();
+    let roofed_at = roofed_at(members);
     for member in members {
         if matches!(member.role, MemberRole::Level) {
             let Some(y_offset) = member.nonneg_u32("y") else {
@@ -320,12 +323,14 @@ pub(super) fn flatten_members<'a>(
                 if matches!(child.role, MemberRole::Level) {
                     continue;
                 }
-                if let Some((reason, note)) = level_offset_role_defer(&child.role, y_offset) {
+                if matches!(child.role, MemberRole::Roof) && y_offset != roofed_at {
                     // A roof's own line is read first, so the deferral hides none of its faults.
-                    let refused = matches!(child.role, MemberRole::Roof)
-                        && roof_line_refused(child, diagnostics);
-                    if !refused {
-                        diagnostics.push(diag_deferred_member_noted(child, reason, note));
+                    if !roof_line_refused(child, diagnostics) {
+                        diagnostics.push(diag_deferred_member_noted(
+                            child,
+                            "a `roof` over a lower storey is not yet supported",
+                            &lower_roof_note(roofed_at),
+                        ));
                     }
                     continue;
                 }
@@ -379,75 +384,38 @@ fn push_painted<'a>(
     }
 }
 
-/// Why a role has no lowering at a non-zero `level y=` and how to build it instead, or `None` when
-/// it lowers at any offset.
-///
-/// Every role is spelled out, as in [`member_disposition`].
-fn level_offset_role_defer(
-    role: &MemberRole,
-    y_offset: u32,
-) -> Option<(&'static str, &'static str)> {
-    if y_offset == 0 {
-        return None;
+/// The `y` offset of the `roof` members that are built: `0` while the body writes one, else that of
+/// the highest `level` that does.
+fn roofed_at(members: &[Member]) -> u32 {
+    let offset_of = |member: &Member| match member.role {
+        MemberRole::Roof => Some(0),
+        MemberRole::Level => member
+            .children
+            .members
+            .iter()
+            .any(|child| matches!(child.role, MemberRole::Roof))
+            .then(|| member.nonneg_u32("y"))
+            .flatten(),
+        _ => None,
+    };
+    let offsets: Vec<u32> = members.iter().filter_map(offset_of).collect();
+    if offsets.contains(&0) {
+        return 0;
     }
-    match role {
-        MemberRole::Floor => Some((
-            "level-scoped `floor` is not yet supported",
-            "a `floor` under a raised `level` is reserved for a later extension; lay it with a \
-             `fill` across the `level`'s base row",
-        )),
-        MemberRole::Roof => Some((
-            "level-scoped `roof` is not yet supported",
-            "a `roof` under a raised `level` is reserved for a later extension; write the `roof` \
-             in the body, where it seats on the tallest walls, those under a `level` included",
-        )),
-        // A level-scoped `circuit` region is not shifted: its recogniser takes no `y_offset`.
-        MemberRole::Walls
-        | MemberRole::Fill
-        | MemberRole::Door
-        | MemberRole::Window
-        | MemberRole::Stair
-        | MemberRole::Beam
-        | MemberRole::Column
-        | MemberRole::Arch
-        | MemberRole::PressurePlate
-        | MemberRole::Lever
-        | MemberRole::Button
-        | MemberRole::Daylight
-        | MemberRole::Observer
-        | MemberRole::Lamp
-        | MemberRole::Piston
-        | MemberRole::Dispenser
-        | MemberRole::Chest
-        | MemberRole::Trapdoor
-        | MemberRole::NoteBlock
-        | MemberRole::Sign
-        | MemberRole::Bed
-        | MemberRole::Painting
-        | MemberRole::ItemFrame
-        | MemberRole::ArmorStand
-        | MemberRole::Villager
-        | MemberRole::Trade
-        | MemberRole::TextDisplay
-        | MemberRole::BlockDisplay
-        | MemberRole::ItemDisplay
-        | MemberRole::Hologram
-        | MemberRole::Spawn
-        | MemberRole::Repeater
-        | MemberRole::Comparator
-        | MemberRole::RedstoneTorch
-        | MemberRole::RedstoneDust
-        | MemberRole::Circuit
-        | MemberRole::RawBlock
-        | MemberRole::RawFill
-        | MemberRole::RawRepeat
-        | MemberRole::Place
-        | MemberRole::Connect
-        | MemberRole::Other(_) => None,
-        MemberRole::Level => unreachable!(
-            "a nested `level` is dropped by `flatten_members` before this function sees it"
-        ),
-    }
+    offsets.into_iter().max().unwrap_or(0)
+}
+
+/// The note on a `roof` left unbuilt for the one written at `roofed_at`.
+fn lower_roof_note(roofed_at: u32) -> String {
+    let built = match roofed_at {
+        0 => "the `roof` in the body".to_owned(),
+        y => format!("the `roof` under `level y={y}`"),
+    };
+    format!(
+        "a struct's `roof` seats on its tallest walls, and this one has {built}; a second roof, \
+         over a lower storey, is reserved for a later extension, so remove this one or lay it \
+         with a `fill`"
+    )
 }
 
 /// A member's `mat_slot=` binding, resolved without touching the palette.

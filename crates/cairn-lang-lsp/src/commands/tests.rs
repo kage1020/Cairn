@@ -484,11 +484,12 @@ fn diff_blocks_answers_a_refused_source_with_the_failure_document() {
     assert_eq!(listed, expected);
 }
 
-/// A site whose `b` builds nothing: `nada`'s one member does not lower under a raised `level`.
-const PARTIAL: &str = "theme t:\n  slot floor -> @oak_planks\n\ndef box size=3x3:\n  floor \
-                       mat_slot=floor\n\ndef nada size=3x3:\n  level y=1\n    floor \
-                       mat_slot=floor\n\nsite s:\n  place id=a use=box theme=t at=origin\n  \
-                       place id=b use=nada theme=t east_of=a gap=2\n";
+/// A site whose `b` builds nothing: `nada`'s one member is a plate whose slot binds a state.
+const PARTIAL: &str = "theme t:\n  slot floor -> @oak_planks\n  slot plate -> \
+                       @oak_pressure_plate[powered=false]\n\ndef box size=3x3:\n  floor \
+                       mat_slot=floor\n\ndef nada size=3x3:\n  pressure_plate at=inside.front \
+                       offset=1 mat_slot=plate\n\nsite s:\n  place id=a use=box theme=t \
+                       at=origin\n  place id=b use=nada theme=t east_of=a gap=2\n";
 
 #[test]
 fn diff_blocks_answers_a_run_refused_whole_with_the_lines_that_refuse_it() {
