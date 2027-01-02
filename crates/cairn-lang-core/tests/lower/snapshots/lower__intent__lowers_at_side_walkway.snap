@@ -45,9 +45,6 @@ defs:
           height:
             kind: Int
             value: 3
-          to_roof:
-            kind: Bool
-            value: true
         intent_state: {}
       - id: east_corner
         address: "door@front[0]"
@@ -97,9 +94,6 @@ defs:
           height:
             kind: Int
             value: 3
-          to_roof:
-            kind: Bool
-            value: true
         intent_state: {}
       - id: west_corner
         address: "door@front[0]"

@@ -48,9 +48,6 @@ defs:
           height:
             kind: Int
             value: 4
-          to_roof:
-            kind: Bool
-            value: true
         intent_state: {}
       - id: entry
         address: "door@front[0]"

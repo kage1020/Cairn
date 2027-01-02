@@ -25,7 +25,7 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4 to_roof=true
+  walls  class=outer mat_slot=wall height=4
   door   side=front at=center
   window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
@@ -62,8 +62,8 @@ the CSS idea, applied to blocks.
 No absolute coordinates appear anywhere you write.
 
 **The walls meet the roof.** `height=4` counts the rows the walls have on every side. A gable climbs
-from there, which would leave the two end walls open under its slopes, and `to_roof=true` carries
-each wall on up to the roof over it.
+from there, and each wall goes on up to the roof over it, so the two end walls close the triangle
+under its slopes. `to_roof=false` on the `walls` line leaves that triangle open.
 
 **Order does not matter.** Move the `window` line above `walls` and it is still cut as an opening
 in the wall. The compiler sorts commands into fixed phases before evaluating them, so you can write
@@ -95,7 +95,7 @@ struct keep size=11x9
     ...
 
   level id=floor2 y=5
-    walls  id=upper class=outer mat_slot=wall height=4 to_roof=true
+    walls  id=upper class=outer mat_slot=wall height=4
     window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
@@ -187,7 +187,7 @@ Once one cottage works, reuse it.
 ```
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
-  walls  id=walls class=outer mat_slot=wall height=4 to_roof=true
+  walls  id=walls class=outer mat_slot=wall height=4
   door   id=entry class=entry side=front at=center
   window id=front side=front y=2 offset=2 size=1x2 sym=true mat_slot=glass
   roof   id=roof  kind=gable mat_slot=roof overhang=1

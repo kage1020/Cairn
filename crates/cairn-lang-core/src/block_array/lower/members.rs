@@ -43,6 +43,8 @@ pub(super) struct StructCtx<'a> {
     /// The row a roof seats on: the walls' highest, or with no walls the columns', `0` with neither.
     /// A cut checks [`StructCtx::wall_column`] instead.
     pub(super) seat: u32,
+    /// The member whose top row is [`Self::seat`], `None` with neither.
+    pub(super) seated_on: Option<&'a Member>,
     /// Rows the tallest roof that draws rises above [`Self::seat`].
     pub(super) rise: u32,
     /// Every row the walls members paint, gaps and all; ports read this same column.

@@ -3,7 +3,7 @@
 
 # Minimum shed-roof example.
 # Demonstrates: kind=shed slope_to=front, single slope rising toward the
-# front (+z) wall, and to_roof=true carrying the walls up under it.
+# front (+z) wall, and the walls rising to meet it.
 
 theme cabin:
   slot floor -> @oak_planks
@@ -12,6 +12,6 @@ theme cabin:
 
 struct roof_shed size=5x4
   floor mat_slot=floor
-  walls mat_slot=wall height=3 to_roof=true
+  walls mat_slot=wall height=3
   door  side=front at=center
   roof  kind=shed slope_to=front mat_slot=roof overhang=1

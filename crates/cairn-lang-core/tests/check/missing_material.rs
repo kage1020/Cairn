@@ -119,7 +119,7 @@ fn the_roles_that_paint_a_fallback_are_left_alone() {
     let src = format!(
         "{THEME}struct s size=6x6\n  \
 floor mat_slot=m\n  \
-walls mat_slot=m height=4\n  \
+walls mat_slot=m height=4 to_roof=false\n  \
 roof id=r kind=gable overhang=1\n  \
 stair id=eave kind=stairs side=front half=top facing=out shape=outer_left\n  \
 door id=d side=front at=center\n  \

@@ -1,5 +1,5 @@
-//! Painting a `walls` member: its `height=` rows, and with `to_roof=true` the rows between them
-//! and the roof (`spec/compilation` "Gable roof voxel rules").
+//! Painting a `walls` member: its `height=` rows, and the rows between them and the roof unless
+//! the line says `to_roof=false` (`spec/compilation` "Gable roof voxel rules").
 
 use std::collections::{HashMap, HashSet};
 
@@ -51,21 +51,22 @@ pub(super) fn fill_walls(
         },
         "`true` or `false`",
     );
-    let asked = matches!(to_roof, Ok(Some(true)));
-    let built = raise_walls(member, y_offset, asked, ctx, palette, canvas, diagnostics);
+    let read = to_roof.as_ref().ok().copied().flatten();
+    let built = raise_walls(member, y_offset, read, ctx, palette, canvas, diagnostics);
     if let Err(argument) = to_roof {
         diagnostics.push(argument.report(built.err().map_or(
-            "the walls end at the last of their `height=` rows, as `to_roof=false` leaves them",
+            "these walls are built as they are without the key, up to a roof over them",
             Unbuilt::note,
         )));
     }
 }
 
-/// [`fill_walls`] with `to_roof=` read as `to_roof`, answering why the walls paint nothing.
+/// [`fill_walls`] with `to_roof=` read as `to_roof`, `None` when the line leaves it out, answering
+/// why the walls paint nothing.
 fn raise_walls(
     member: &Member,
     y_offset: u32,
-    to_roof: bool,
+    to_roof: Option<bool>,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
@@ -89,18 +90,19 @@ fn raise_walls(
     let end = height
         .saturating_add(y_offset)
         .min(ctx.dims.y.saturating_sub(1));
-    let undersides = if to_roof {
-        diagnostics.extend(routed_past(member, end, ctx));
-        roof_undersides(end, ctx)
-    } else {
-        HashMap::new()
+    let ring = ring(ctx);
+    if let Some(to_roof) = to_roof {
+        diagnostics.extend(routed_past(member, to_roof, end, ctx));
+    }
+    let undersides = match to_roof {
+        Some(false) => HashMap::new(),
+        Some(true) | None => roof_undersides(end, ctx),
     };
     let top_of = |column: (u32, u32)| {
         undersides
             .get(&column)
             .map_or(end, |row| row.saturating_sub(1))
     };
-    let ring = ring(ctx);
     let reach = ring
         .iter()
         .map(|&(column, _)| top_of(column))
@@ -183,29 +185,54 @@ fn roof_undersides(end: u32, ctx: &StructCtx<'_>) -> HashMap<(u32, u32), u32> {
     undersides
 }
 
-/// The `W_IGNORED_ARGUMENT` on a `to_roof=true` its struct holds no roof for, written on walls
-/// that end at row `end`: `spec/lint` "Error vs warning".
-fn routed_past(member: &Member, end: u32, ctx: &StructCtx<'_>) -> Option<Diagnostic> {
+/// The `W_IGNORED_ARGUMENT` on a `to_roof=` its struct holds no roof for, written `to_roof` on
+/// walls that end at row `end`: `spec/lint` "Error vs warning".
+fn routed_past(
+    member: &Member,
+    to_roof: bool,
+    end: u32,
+    ctx: &StructCtx<'_>,
+) -> Option<Diagnostic> {
     let seat = ctx.seat;
-    let (primary, note) = if ctx.written.roofs == 0 {
+    let note = |span, message: &str| DiagnosticNote {
+        span,
+        message: message.to_owned(),
+    };
+    let (primary, notes) = if ctx.written.roofs == 0 {
+        let does = if to_roof {
+            "carries the walls up to"
+        } else {
+            "ends the walls short of"
+        };
         (
-            "`to_roof=true` carries the walls up to a roof, and this struct writes no `roof`; the \
-             value was ignored"
-                .to_owned(),
-            "the walls end at the last of their `height=` rows — write a `roof`, or remove the \
-             argument"
-                .to_owned(),
+            format!(
+                "`to_roof={to_roof}` {does} a roof, and this struct writes no `roof`; the value \
+                 was ignored"
+            ),
+            vec![note(
+                None,
+                "the walls end at the last of their `height=` rows — write a `roof`, or remove \
+                 the argument",
+            )],
         )
     } else if end < seat {
+        let top = ctx.seated_on.map(|walls| walls.span.clone());
+        let repair = if to_roof {
+            "the walls that end at the wall top rise to the roof without the key — remove the \
+             argument"
+        } else {
+            "write `to_roof=false` on the walls that end at the wall top to leave the rows under \
+             the roof open, or remove the argument"
+        };
         (
             format!(
-                "`to_roof=true` is read on the walls that end at the wall top, row {seat}, \
+                "`to_roof={to_roof}` is read on the walls that end at the wall top, row {seat}, \
                  and these end at row {end}; the value was ignored"
             ),
-            format!(
-                "a roof seats on row {seat}, so the walls that end there are the ones that \
-                 rise to it — write `to_roof=true` on those, or remove the argument"
-            ),
+            vec![
+                note(top, "these walls end at the wall top"),
+                note(None, repair),
+            ],
         )
     } else {
         return None;
@@ -215,10 +242,7 @@ fn routed_past(member: &Member, end: u32, ctx: &StructCtx<'_>) -> Option<Diagnos
         code: DiagnosticCode::IgnoredArgument,
         span: member_or_slot_span(member, raw),
         primary,
-        notes: vec![DiagnosticNote {
-            span: None,
-            message: note,
-        }],
+        notes,
         data: None,
     })
 }

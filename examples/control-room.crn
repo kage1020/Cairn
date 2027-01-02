@@ -20,7 +20,7 @@ theme works:
 
 struct control_room size=17x13
   floor mat_slot=floor
-  walls mat_slot=wall height=4 to_roof=true
+  walls mat_slot=wall height=4
   door  id=entry side=front at=center
   roof  kind=gable mat_slot=roof overhang=1
 

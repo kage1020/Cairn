@@ -177,10 +177,12 @@ fn a_floor_on_a_row_the_roof_takes_whole_is_refused() {
 fn an_attic_floor_stops_at_the_slopes_of_the_roof_and_at_the_walls_carried_up_to_it() {
     let attic = "  roof kind=gable mat_slot=roof\n\n  level id=attic y=5\n    \
                  floor mat_slot=deck\n";
-    let open = source(attic);
-    let carried = open.replace("height=3", "height=3 to_roof=true");
-    for (src, gable_end) in [(open, "+++++++++"), (carried, "#+++++++#")] {
-        let ir = lowered(&src);
+    for (key, gable_end) in [
+        (" to_roof=false", "+++++++++"),
+        (" to_roof=true", "#+++++++#"),
+        ("", "#+++++++#"),
+    ] {
+        let ir = lowered(&source(attic).replace("height=3", &format!("height=3{key}")));
         assert_eq!(defer_reasons(&ir), Vec::<String>::new());
         let eave = "sssssssss";
         assert_eq!(

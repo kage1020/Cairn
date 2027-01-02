@@ -32,14 +32,13 @@ const GEOMETRY: &str =
 /// `place` needs something to instantiate and a site to sit in.
 const SITE: &str = "def hut size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n\ntheme t:\n  slot wall -> @cobblestone\n\nsite v:\n";
 
-const ROOF_BODY: &str =
-    "  walls mat_slot=wall height=3\n  roof kind=%KIND% mat_slot=roof overhang=1 %CONDITIONAL%\n";
+const ROOF_BODY: &str = "  walls mat_slot=wall height=3 to_roof=false\n  roof kind=%KIND% mat_slot=roof overhang=1 %CONDITIONAL%\n";
 
 /// An eave band, with the walls and overhanging roof a `stair` needs.
-const STAIR_BODY: &str = "  walls mat_slot=wall height=3\n  roof kind=gable mat_slot=roof overhang=1\n  stair kind=stairs mat_slot=roof side=front %CONDITIONAL%\n";
+const STAIR_BODY: &str = "  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof overhang=1\n  stair kind=stairs mat_slot=roof side=front %CONDITIONAL%\n";
 
 /// The same, without the `side=` the other stair fixtures carry.
-const STAIR_BODY_NO_SIDE: &str = "  walls mat_slot=wall height=3\n  roof kind=gable mat_slot=roof overhang=1\n  stair kind=stairs mat_slot=roof %CONDITIONAL%\n";
+const STAIR_BODY_NO_SIDE: &str = "  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof overhang=1\n  stair kind=stairs mat_slot=roof %CONDITIONAL%\n";
 
 /// A box inside the walls, filled with a material.
 const MATERIAL_FILL_BODY: &str =
@@ -429,7 +428,7 @@ fn a_one_arm_axis_reports_nothing() {
 
     for key in axis.arms[0].reads {
         let source = format!(
-            "{GEOMETRY}  walls mat_slot=wall height=3\n  roof kind=gable mat_slot=roof overhang=1\n  stair kind=spiral mat_slot=roof {key}=front\n",
+            "{GEOMETRY}  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof overhang=1\n  stair kind=spiral mat_slot=roof {key}=front\n",
         );
         let module = parse(&source).expect("fixture parses");
         let ir = lower(&module);

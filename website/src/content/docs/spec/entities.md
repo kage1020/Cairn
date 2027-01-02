@@ -332,7 +332,7 @@ under the base plane raises them with the struct ([Redstone
 | Member | Anchor | Declared bbox | Host face |
 |---|---|---|---|
 | `floor` | the low corner of its box | the `size=` footprint on its `level`'s base row | none |
-| `walls` | the low corner of its box | the footprint over every row the walls fill, the rows `to_roof=true` gains included | none |
+| `walls` | the low corner of its box | the footprint over every row the walls fill, the rows they gain under a roof included | none |
 | `roof` | the low corner of its box | its `footprint=` from the row above the walls to its apex | `up` |
 | `door` | its lower half | both halves | the outer face of its wall |
 | `window` | the cell `offset=` and `y=` place | every rectangle its line places | the outer face of its wall |

@@ -21,7 +21,7 @@ theme post:
 
 struct mailroom size=9x7
   floor mat_slot=floor
-  walls mat_slot=wall height=3 to_roof=true
+  walls mat_slot=wall height=3
   door  side=front at=center
   roof  kind=gable mat_slot=roof overhang=1
   chest id=letters at=inside.left offset=2 y=1

@@ -17,7 +17,7 @@ theme brick:
 
 struct townhouse size=9x7
   floor mat_slot=floor
-  walls mat_slot=wall height=8 to_roof=true
+  walls mat_slot=wall height=8
   roof  kind=gable mat_slot=roof overhang=1
   door  id=entry side=front at=center
   level id=ground y=0

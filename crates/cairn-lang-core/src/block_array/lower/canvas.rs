@@ -192,6 +192,8 @@ pub(super) struct Canvas {
     /// `(overridden, overriding)` member pairs, in the order they are judged, to how many voxels
     /// the second took from each `(before, after)` pair of palette slots.
     pub(super) conflicts: IndexMap<(u32, u32), IndexMap<(PaletteIndex, PaletteIndex), u32>>,
+    /// The highest row each pair of [`Self::conflicts`] met on as it painted.
+    pub(super) met_up_to: HashMap<(u32, u32), u32>,
     /// [`Self::conflicts`] for the frames members lay, which meet only one another.
     pub(super) frame_conflicts: IndexMap<(u32, u32), IndexMap<(PaletteIndex, PaletteIndex), u32>>,
     /// Indexed like [`Self::phases`]: `true` while that member's contests wait on
@@ -232,6 +234,7 @@ impl Canvas {
             phases,
             painted: vec![false; 1],
             conflicts: IndexMap::new(),
+            met_up_to: HashMap::new(),
             frame_conflicts: IndexMap::new(),
             deferred: Vec::new(),
             block_entities: Vec::new(),
@@ -670,6 +673,8 @@ impl MemberCanvas<'_> {
             });
         } else if before != after || entity_changes {
             canvas.count(overridden, member, before, after);
+            let highest = canvas.met_up_to.entry((overridden, member)).or_default();
+            *highest = pos.1.max(*highest);
         }
         true
     }

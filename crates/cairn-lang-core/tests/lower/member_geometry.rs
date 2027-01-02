@@ -55,7 +55,7 @@ fn the_shell_declares_its_footprint_and_an_overhanging_roof_holds_past_it() {
     let ir = clean(
         "5x3",
         "  floor mat_slot=wall\n  \
-         walls mat_slot=wall height=3\n  \
+         walls mat_slot=wall height=3 to_roof=false\n  \
          roof kind=gable mat_slot=roof overhang=1\n",
     );
     assert_eq!(
@@ -465,7 +465,7 @@ fn a_member_under_a_level_declares_the_rows_its_level_raises_it_to() {
 fn a_roof_footprint_and_bounds_that_name_what_it_builds_change_nothing() {
     let body = |extent: &str| {
         format!(
-            "  walls mat_slot=wall height=3\n  roof kind=hip mat_slot=roof overhang=1 {extent}\n"
+            "  walls mat_slot=wall height=3 to_roof=false\n  roof kind=hip mat_slot=roof overhang=1 {extent}\n"
         )
     };
     let bare = clean("5x3", &body(""));

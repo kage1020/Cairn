@@ -64,10 +64,6 @@ items:
             value:
               kind: Int
               value: 8
-          - key: to_roof
-            value:
-              kind: Bool
-              value: true
       - kind: Generic
         keyword: roof
         args:

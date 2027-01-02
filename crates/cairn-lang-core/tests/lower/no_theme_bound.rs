@@ -23,7 +23,7 @@ const BODY: &str = "struct s size=5x5\n  \
 
 /// Walls tall enough to hold an eave `stair` and a `pressure_plate` near their top.
 const TALL: &str = "struct s size=9x5\n  \
-                    walls mat_slot=w height=6\n  \
+                    walls mat_slot=w height=6 to_roof=false\n  \
                     roof kind=gable mat_slot=r overhang=1\n  \
                     stair kind=stairs side=front y=6 mat_slot=e\n  \
                     pressure_plate at=front.outside y=5 mat_slot=p\n";
