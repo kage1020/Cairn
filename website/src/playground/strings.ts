@@ -9,6 +9,7 @@ export interface Strings {
   editor: string;
   editorHint: string;
   example: string;
+  reset: string;
   edition: string;
   target: string;
   latest: string;
@@ -44,8 +45,10 @@ export type Lang = "en" | "ja";
 export const strings: Record<Lang, Strings> = {
   en: {
     editor: "Cairn source",
-    editorHint: "Tab indents. To leave the editor with the keyboard, press Esc, then Tab.",
+    editorHint:
+      "Tab indents. To leave the editor with the keyboard, press Esc, then Tab. An example replaces the text, and undo brings it back.",
     example: "Example",
+    reset: "Reset to the example",
     edition: "Edition",
     target: "Target",
     latest: "latest ({version})",
@@ -82,8 +85,9 @@ export const strings: Record<Lang, Strings> = {
   ja: {
     editor: "Cairn のソース",
     editorHint:
-      "Tab でインデントします。キーボードでエディタを離れるには、Esc を押してから Tab を押します。",
+      "Tab でインデントします。キーボードでエディタを離れるには、Esc を押してから Tab を押します。サンプルを選ぶとテキストが置き換わり、元に戻す操作で戻せます。",
     example: "サンプル",
+    reset: "サンプルの内容に戻す",
     edition: "エディション",
     target: "ターゲット",
     latest: "latest ({version})",

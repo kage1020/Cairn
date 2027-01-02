@@ -1,6 +1,7 @@
 /** The playground: an editor whose source the worker compiles as it changes, and what it built. */
 
 import type { HighlighterCore } from "@shikijs/core";
+import { type Stores, load, save } from "./draft";
 import { type Mark, loadHighlighter, render } from "./highlight";
 import { INDENT, closeTable, enter } from "./indent";
 import type {
@@ -25,6 +26,9 @@ const examples = import.meta.glob<string>("../../../examples/*.crn", {
 const EDITIONS: readonly Edition[] = ["java", "bedrock"];
 const FIRST_EXAMPLE = "cottage";
 const SETTLE_MS = 250;
+const LATEST = "latest";
+
+const stores = (): Stores => ({ tab: sessionStorage, browser: localStorage });
 
 type Pending = {
   resolve: (value: Answers[keyof Answers]) => void;
@@ -56,6 +60,8 @@ class Playground extends HTMLElement {
   private example!: HTMLSelectElement;
   private edition!: HTMLSelectElement;
   private target!: HTMLSelectElement;
+  /** The target chosen, which the list may not hold yet. */
+  private chosenTarget = LATEST;
   private status!: HTMLElement;
   private findings!: HTMLElement;
   private summary!: HTMLElement;
@@ -115,21 +121,35 @@ class Playground extends HTMLElement {
     const names = Object.keys(examples)
       .map((path) => path.replace(/^.*\//, "").replace(/\.crn$/, ""))
       .sort();
-    for (const name of names) this.example.append(new Option(name, name, false, name === FIRST_EXAMPLE));
-    for (const edition of EDITIONS) this.edition.append(new Option(edition, edition));
-    this.input.value = this.exampleSource(this.example.value);
+    const draft = load(stores);
+    const shown = draft && names.includes(draft.example) ? draft.example : FIRST_EXAMPLE;
+    for (const name of names) this.example.append(new Option(name, name, false, name === shown));
+    for (const edition of EDITIONS) {
+      this.edition.append(new Option(edition, edition, false, edition === draft?.edition));
+    }
+    this.chosenTarget = draft?.target ?? LATEST;
+    this.input.value = draft?.source ?? this.exampleSource();
 
     this.input.addEventListener("input", () => this.edited());
     this.input.addEventListener("scroll", () => this.followScroll());
     this.input.addEventListener("keydown", (event) => this.keyDown(event));
     this.input.addEventListener("beforeinput", (event) => this.beforeInput(event));
-    this.example.addEventListener("change", () => {
-      this.input.value = this.exampleSource(this.example.value);
-      this.input.scrollTop = 0;
-      this.edited();
+    this.example.addEventListener("change", () => this.putExample(this.example));
+    const reset = find("reset");
+    reset.addEventListener("click", () => this.putExample(reset));
+    this.edition.addEventListener("change", () => {
+      this.chosenTarget = LATEST;
+      this.keep();
+      this.listTargets();
     });
-    this.edition.addEventListener("change", () => this.listTargets());
-    this.target.addEventListener("change", () => this.compileNow());
+    this.target.addEventListener("change", () => {
+      this.chosenTarget = this.target.value;
+      this.keep();
+      this.compileNow();
+    });
+    window.addEventListener("pagehide", () => {
+      if (this.settle !== undefined) this.keep();
+    });
     this.structure.addEventListener("change", () => this.structureChanged());
     this.layers.addEventListener("input", () => this.redraw());
     find("rotate").addEventListener("click", () => {
@@ -152,8 +172,37 @@ class Playground extends HTMLElement {
     this.spawn();
   }
 
-  private exampleSource(name: string): string {
-    return examples[`../../../examples/${name}.crn`] ?? "";
+  /** The source of the example chosen. */
+  private exampleSource(): string {
+    return examples[`../../../examples/${this.example.value}.crn`] ?? "";
+  }
+
+  /** Put the example chosen in the editor as an edit undo takes back, then focus `control`. */
+  private putExample(control: HTMLElement): void {
+    this.input.focus({ preventScroll: true });
+    this.input.select();
+    insert(this.input, this.exampleSource());
+    this.input.setSelectionRange(0, 0);
+    this.input.scrollTo(0, 0);
+    control.focus({ preventScroll: true });
+  }
+
+  /**
+   * Keep what the page holds in the browser, the text only where it is not the example's own. Where
+   * the browser keeps nothing, leaving the page asks before it drops such a text.
+   */
+  private keep(): void {
+    window.clearTimeout(this.settle);
+    this.settle = undefined;
+    const source = this.input.value === this.exampleSource() ? undefined : this.input.value;
+    const kept = save(stores, {
+      example: this.example.value,
+      edition: this.edition.value as Edition,
+      target: this.chosenTarget,
+      source,
+    });
+    window.onbeforeunload =
+      kept || source === undefined ? null : (event) => event.preventDefault();
   }
 
   private spawn(): void {
@@ -247,12 +296,14 @@ class Playground extends HTMLElement {
 
   private targetsListed(targets: Answers["targets"]): void {
     this.target.replaceChildren(
-      new Option(fill(this.t.latest, { version: targets.latest }), "latest"),
+      new Option(fill(this.t.latest, { version: targets.latest }), LATEST),
       ...targets.versions
         .slice()
         .reverse()
         .map((version) => new Option(version, version)),
     );
+    if (!targets.versions.includes(this.chosenTarget)) this.chosenTarget = LATEST;
+    this.target.value = this.chosenTarget;
     this.compileNow();
   }
 
@@ -261,12 +312,14 @@ class Playground extends HTMLElement {
     this.generation += 1;
     this.paint();
     window.clearTimeout(this.settle);
-    this.settle = window.setTimeout(() => this.compileNow(), SETTLE_MS);
+    this.settle = window.setTimeout(() => {
+      this.keep();
+      this.compileNow();
+    }, SETTLE_MS);
   }
 
   private compileNow(): void {
     if (!this.version) return;
-    window.clearTimeout(this.settle);
     const generation = ++this.generation;
     const source = this.input.value;
     this.status.textContent = this.t.compiling;
@@ -274,7 +327,7 @@ class Playground extends HTMLElement {
       kind: "compile",
       source,
       edition: this.edition.value as Edition,
-      target: this.target.value || "latest",
+      target: this.target.value || LATEST,
     }).then(
       (compiled) => {
         if (generation === this.generation) this.show(compiled, source);

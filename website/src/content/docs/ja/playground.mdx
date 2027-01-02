@@ -5,7 +5,7 @@ description: ブラウザで Cairn を書くと、その場でコンパイルさ
 
 import Playground from '../../../components/Playground.astro';
 
-下のソースを編集すると、入力に合わせてコンパイルします。使うのは `cairn` CLI と同じコンパイラで、[`cairn-lang-wasm`](https://github.com/kage1020/Cairn/tree/main/crates/cairn-lang-wasm) から WebAssembly にビルドしてブラウザ内で動かすため、書いた内容がページの外に出ることはありません。各ビルドは組み込みのレジストリパックを使った `cairn compile --edition <edition> --target <target>` です。
+下のソースを編集すると、入力に合わせてコンパイルします。使うのは `cairn` CLI と同じコンパイラで、[`cairn-lang-wasm`](https://github.com/kage1020/Cairn/tree/main/crates/cairn-lang-wasm) から WebAssembly にビルドしてブラウザ内で動かすため、書いた内容がページの外に出ることはありません。テキストはこのブラウザに残るので、再読み込みしても次に開いたときもそのままです。「サンプルの内容に戻す」で、サンプルの元の内容に戻せます。各ビルドは組み込みのレジストリパックを使った `cairn compile --edition <edition> --target <target>` です。
 
 <Playground lang="ja" />
 
