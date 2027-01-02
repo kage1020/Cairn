@@ -52,7 +52,8 @@ RELEASE_BRANCH_PREFIX = "release-plz-"
 # The PRs the release workflow opens between the two long-lived branches, by (base, head).
 BRANCH_MERGES = {
     ("main", "canary"): "promote-to-main PR: everything in it was checked on its way into canary",
-    ("canary", "main"): "main-to-canary PR: everything in it was checked on its way into main",
+    ("canary", "main-into-canary"):
+        "main-to-canary PR: everything in it was checked on its way into main",
 }
 
 

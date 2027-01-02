@@ -337,11 +337,13 @@ jobs:
           fi
 
       # Auto-merge holds the PR to a merge commit, which the next promote needs. The merge it
-      # performs starts no workflow, so canary's CI next runs on the PR after it.
+      # performs starts no workflow, so canary's CI next runs on the PR after it. Its head is a copy
+      # of main: merging deletes the head branch, which main's ruleset allows a bypassing maintainer.
       - name: Open the main-to-canary PR and turn on auto-merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.plan.outputs.version }}
+          HEAD_BRANCH: main-into-canary
         shell: bash
         run: |
           set -euo pipefail
@@ -350,14 +352,15 @@ jobs:
             echo "canary already has main"
             exit 0
           fi
-          existing=$(gh pr list --base canary --head main --state open --json number --jq '.[0].number // empty')
+          git push --force origin "HEAD:refs/heads/$HEAD_BRANCH"
+          existing=$(gh pr list --base canary --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
             pr_number="$existing"
             echo "Reusing the open main-to-canary PR #$pr_number"
           else
             pr_number=$(gh pr create \
               --base canary \
-              --head main \
+              --head "$HEAD_BRANCH" \
               --title "chore: merge main into canary after v$VERSION" \
               --body "Opened by release.yml after publishing v$VERSION, so canary carries the release commit and any hotfix. Auto-merge merges it with a merge commit once it is approved; the next promote-to-main refuses while main has a commit canary lacks." \
               | grep -oE '[0-9]+$')
