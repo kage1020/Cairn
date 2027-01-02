@@ -100,6 +100,8 @@ theme exact_oak:
 | `@beam.default` | `mat_slot=` で割り当てていない `beam` が敷く柱状のブロック |
 | `@column.default` | `mat_slot=` で割り当てていない `column` が立てるブロック |
 | `@arch.default` | `mat_slot=` で割り当てていない `arch` が架ける階段 |
+| `@staircase.default` | `mat_slot=` で割り当てていない `staircase` を作る階段 |
+| `@ladder.default` | `ladder` が壁に掛けるはしご |
 | `@sign.oak`、`@sign.oak_wall` | `mat_slot=` で割り当てていない `sign` が立てる看板と、掛ける壁の看板 |
 | `@bed.default` | `mat_slot=` で割り当てていない `bed` が置くベッド。赤いベッド |
 | `@bed.white`、`@bed.orange`、`@bed.magenta`、`@bed.light_blue`、`@bed.yellow`、`@bed.lime`、`@bed.pink`、`@bed.gray`、`@bed.light_gray`、`@bed.cyan`、`@bed.purple`、`@bed.blue`、`@bed.brown`、`@bed.green`、`@bed.red`、`@bed.black` | それぞれの染料の色のベッド |

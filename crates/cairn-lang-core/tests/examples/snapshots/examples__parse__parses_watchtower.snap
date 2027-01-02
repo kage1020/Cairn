@@ -199,6 +199,27 @@ items:
                 w: 1
                 h: 2
       - kind: Generic
+        keyword: ladder
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: hatch
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 7
+          - key: to_level
+            value:
+              kind: Ident
+              value: lookout
+      - kind: Generic
         keyword: level
         args:
           - key: id
@@ -211,55 +232,12 @@ items:
               value: 4
         children:
           - kind: Generic
-            keyword: fill
+            keyword: floor
             args:
-              - key: id
-                value:
-                  kind: Ident
-                  value: boards
               - key: mat_slot
                 value:
                   kind: Ident
                   value: deck
-              - key: from
-                value:
-                  kind: Coord
-                  value:
-                    x: 2
-                    y: 0
-                    z: 1
-              - key: to
-                value:
-                  kind: Coord
-                  value:
-                    x: 7
-                    y: 0
-                    z: 7
-          - kind: Generic
-            keyword: fill
-            args:
-              - key: id
-                value:
-                  kind: Ident
-                  value: landing
-              - key: mat_slot
-                value:
-                  kind: Ident
-                  value: deck
-              - key: from
-                value:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 2
-              - key: to
-                value:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 7
           - kind: Generic
             keyword: window
             args:
@@ -323,55 +301,12 @@ items:
               value: 8
         children:
           - kind: Generic
-            keyword: fill
+            keyword: floor
             args:
-              - key: id
-                value:
-                  kind: Ident
-                  value: boards
               - key: mat_slot
                 value:
                   kind: Ident
                   value: deck
-              - key: from
-                value:
-                  kind: Coord
-                  value:
-                    x: 2
-                    y: 0
-                    z: 1
-              - key: to
-                value:
-                  kind: Coord
-                  value:
-                    x: 7
-                    y: 0
-                    z: 7
-          - kind: Generic
-            keyword: fill
-            args:
-              - key: id
-                value:
-                  kind: Ident
-                  value: landing
-              - key: mat_slot
-                value:
-                  kind: Ident
-                  value: deck
-              - key: from
-                value:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 2
-              - key: to
-                value:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 7
           - kind: Generic
             keyword: walls
             args:
@@ -611,32 +546,3 @@ items:
             value:
               kind: Ident
               value: in
-      - kind: Generic
-        keyword: raw_repeat
-        args:
-          - key: count
-            value:
-              kind: Int
-              value: 9
-          - key: step
-            value:
-              kind: Coord
-              value:
-                x: 0
-                y: 1
-                z: 0
-        children:
-          - kind: Generic
-            keyword: raw_block
-            args:
-              - key: mat
-                value:
-                  kind: BlockId
-                  value: "minecraft:ladder[facing=south]"
-              - key: at
-                value:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 1
-                    z: 1

@@ -53,6 +53,10 @@ const FIXTURES: &[(&str, &str)] = &[
         "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  raw_repeat count=2 step=2,0,0 mat_slot=%SLOT%\n    raw_block mat=minecraft:stone at=1,1,1\n",
     ),
     (
+        "ladder",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  ladder at=inside.front offset=1 mat_slot=%SLOT%\n  level y=2\n",
+    ),
+    (
         "lever",
         "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  lever at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
     ),

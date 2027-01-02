@@ -26,6 +26,7 @@ mod edition_guard;
 mod entities;
 mod entity_constraints;
 mod fill;
+mod flight;
 mod furniture;
 mod ground_ring;
 mod inner_wall;

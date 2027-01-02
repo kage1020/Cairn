@@ -486,6 +486,15 @@ impl MemberCanvas<'_> {
         (self.canvas.phase_of(owner) == Some(Phase::Openings)).then_some(owner)
     }
 
+    /// The member of the flattened paint list whose block `pos` holds, or `None` for a cell of air
+    /// or one outside the grid.
+    pub(super) fn holder_at(&self, pos: (u32, u32, u32)) -> Option<u32> {
+        let slot = self.canvas.slot_at(pos)?;
+        (slot != PaletteIndex::AIR)
+            .then(|| self.canvas.owner_at(pos))
+            .flatten()
+    }
+
     /// Record what this member's line declares.
     pub(super) fn declare(&mut self, declared: Declared) {
         let member = self.member;

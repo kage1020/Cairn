@@ -9,7 +9,7 @@ title: "4. コンパイルモデル"
 ```
 massing     floor / walls / fill / column
 envelope    roof / stair / beam
-openings    door / window / arch
+openings    door / window / arch / staircase / ladder
 fixtures    sign / bed / chest / trapdoor / note_block / センサー / アクチュエーター / Tier 0 の部品 /
             painting / item_frame / armor_stand / villager / trade / display / hologram / spawn /
             本体の place
@@ -147,7 +147,7 @@ Dims.y = void + max(1 + wall_top + roof_extra, built)
 - `wall_top`: 屋根が載る段。`mat_slot=` が解決できる walls の `N + height` のうち、最大の値です。`N` はそれを囲む level のオフセットで、本体に直接書いた場合は `0` です。そういう walls がなければ `column` が届く最も高い段になるので、あずまやの屋根は柱に載ります。`column` もなければ `0` なので、テントの屋根は基準面に置かれます。壁が屋根の下で増やした段 ([§4.3](#43-切妻屋根のボクセル規則)) は数えません。屋根の立ち上がりにすでに含まれているからです。
 - `roof_extra`: 種類ごとの寄与 ([§4.3](#43-切妻屋根のボクセル規則)–[§4.6](#46-陸屋根のボクセル規則)) のうち、最大のもの。
 - `1`: どの struct にもある基準面。
-- `built`: メンバー自身の行が指す段のうち、最も高い段に 1 を足した値。なければ `0` です。数えるのは、`floor` を敷く段、`fill` と `raw_fill` の箱、`column` のセル、`place` が本体に置く def、ほかのメンバーの `at=` が座標の組で指す 1 つのセル ([構文 §5.1.1](/ja/spec/syntax/#511-リテラルと区切り)) です。`repeat=` や `raw_repeat` の最後のコピーも、それを囲む level のオフセットも含みます。`arch` はほかのメンバーが作ったものを切り抜くだけなので、数えません。
+- `built`: メンバー自身の行が指す段のうち、最も高い段に 1 を足した値。なければ `0` です。数えるのは、`floor` を敷く段、`fill` と `raw_fill` の箱、`column` のセル、`place` が本体に置く def、`staircase` と `ladder` の最後の段、ほかのメンバーの `at=` が座標の組で指す 1 つのセル ([構文 §5.1.1](/ja/spec/syntax/#511-リテラルと区切り)) です。`repeat=` や `raw_repeat` の最後のコピーも、それを囲む level のオフセットも含みます。`arch` はほかのメンバーが作ったものを切り抜くだけなので、数えません。
 - `void`: struct のロジックが回路を敷くときに、`circuit` 行が基準面の下に確保する層の数。ほかのすべての行はその分だけ上がり、`site` に置いた `def` はその分だけ原点が下がります ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。回路を敷かないときは `0` です。
 
 **どのメンバーも何も作らないセルは空気を持ちます。** ファイルを置くとその空気がワールドに書かれるので、部屋の中にあったものは片付きます。例外は、`overhang` が敷地の周りに足す張り出しのうち、基準面の段です。ブロックもエンティティも置かれないセルは `minecraft:structure_void` を持ち、ワールドにあるものをそのまま残します。そのため、床を地面と同じ高さにして置いても周りに溝は掘れず、扉へ続く道も消えません。張り出しのそれより上の段は空気を持ち、基準面より下の層も、回路が空気をあてにするので空気を持ちます ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。

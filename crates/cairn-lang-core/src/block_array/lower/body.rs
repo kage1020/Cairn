@@ -40,6 +40,7 @@ use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::rows::{Ground, Reach, highest_reach};
 use super::sizing::{Raisers, Seat, Volume, painting_walls, walls_rise_to_roof};
+use super::storey::storeys_of;
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{OwnRows, Written, written_members};
 
@@ -113,10 +114,12 @@ pub(super) fn lower_body_to_block_array<'a>(
             body.header_span,
         ));
     }
+    let storeys = storeys_of(body.members);
     let ground = Ground {
         footprint: (interior_w, interior_h),
         repeats: &repeats,
         defs,
+        storeys: &storeys,
     };
     let volume = Volume::of(
         &flattened,
@@ -155,6 +158,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         repeats,
         openings: openings_of(&flattened),
         villagers: villagers_of(&flattened),
+        storeys: storeys.clone(),
         paint_set: flattened.clone(),
         defaulted: RefCell::default(),
     };
@@ -162,15 +166,7 @@ pub(super) fn lower_body_to_block_array<'a>(
     canvas.leave_ground(overhang, &mut palette);
     let stand_in = palette.stand_in();
     // Before anything reads the grid: a voxel painted after the palette filled holds air.
-    let mut palette = match palette.into_palette() {
-        Ok(palette) => palette,
-        Err(Overflow::Full(full)) => {
-            let checked = registry.is_some_and(|registry| registry.block_ids().is_some());
-            diagnostics.push(diag_palette_too_large(&body, full, checked));
-            return None;
-        }
-        Err(Overflow::StandIn) => return None,
-    };
+    let mut palette = filled_palette(palette, &body, registry, diagnostics)?;
 
     report_phase_conflicts(&flattened, &canvas, stand_in, &split_doors, diagnostics);
     let cut = cut_openings(&flattened, &canvas.wrote);
@@ -200,6 +196,25 @@ pub(super) fn lower_body_to_block_array<'a>(
         cut,
         judged,
     })
+}
+
+/// The palette `body` was painted from, or `None` after the finding that refuses one past its
+/// capacity.
+fn filled_palette(
+    palette: ScopePalette,
+    body: &BodyDescriptor<'_>,
+    registry: Option<&dyn TargetRegistry>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Palette> {
+    match palette.into_palette() {
+        Ok(palette) => Some(palette),
+        Err(Overflow::Full(full)) => {
+            let checked = registry.is_some_and(|registry| registry.block_ids().is_some());
+            diagnostics.push(diag_palette_too_large(body, full, checked));
+            None
+        }
+        Err(Overflow::StandIn) => None,
+    }
 }
 
 /// Give `array` the block entities and entities `canvas` placed, less the item frames a Bedrock
