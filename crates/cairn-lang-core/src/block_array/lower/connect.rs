@@ -674,6 +674,30 @@ fn placement_label(placement: &Placement) -> String {
     format!("`{}`", placement.place_id)
 }
 
+/// What a port's own placement has on the port's cell.
+struct OwnHold {
+    /// It, completing "sits on …".
+    what: String,
+    /// The word for what to move.
+    mover: &'static str,
+}
+
+/// The block the placement `key` holds as `holds`, as a note names it.
+fn held_block(site: &SiteFloor<'_>, key: &str, holds: Holding) -> String {
+    let Holding::Block(voxel) = holds else {
+        return "a block".to_owned();
+    };
+    let state = site
+        .structures
+        .get(key)
+        .and_then(|ba| ba.palette.entries.get(usize::from(voxel.0)));
+    // Only a target's pack names the block a stand-in becomes.
+    match state.filter(|state| !is_stand_in(state)) {
+        Some(state) => format!("the `{}`", state.id),
+        None => "a block".to_owned(),
+    }
+}
+
 /// One clause of a buried-endpoint note: what takes up the port cell, and the remedy for each.
 fn buried_port_clause(
     port: &crate::resolve::PortRef,
@@ -681,8 +705,7 @@ fn buried_port_clause(
     ports: &PlacedPorts,
     site: &SiteFloor<'_>,
 ) -> String {
-    let mut own_block: Option<Option<&str>> = None;
-    let mut own_label = None;
+    let mut own: Option<OwnHold> = None;
     let mut others: Vec<String> = Vec::new();
     let owners = site.floor.owners.get(&cell).into_iter().flatten();
     for owner in owners.filter(|owner| !owner.is_open_to(ports.placements())) {
@@ -692,34 +715,30 @@ fn buried_port_clause(
             continue;
         };
         if owner.placement == placement {
-            let block = match owner.holds {
-                Holding::Block(voxel) => site
-                    .structures
-                    .get(key)
-                    .and_then(|ba| ba.palette.entries.get(usize::from(voxel.0))),
-                Holding::Room | Holding::Eaves => None,
-            };
+            let label = placement_label(&body.placement);
             // INVARIANT: a port stands outside its own footprint, so its own placement takes up
-            // the port cell only with a block, read from its own array and palette.
+            // the port cell only with a block or an entity.
             debug_assert!(
-                block.is_some(),
-                "cell {cell:?} of `{key}` is {owner:?}, which names no block of its palette",
+                matches!(owner.holds, Holding::Block(_) | Holding::Entity),
+                "cell {cell:?} of `{key}` is {owner:?}, which shuts out no port of its own",
             );
-            // Only a target's pack names the block a stand-in becomes.
-            own_block = Some(
-                block
-                    .filter(|state| !is_stand_in(state))
-                    .map(|state| state.id.as_str()),
-            );
-            own_label = Some(placement_label(&body.placement));
+            own = Some(match owner.holds {
+                Holding::Entity => OwnHold {
+                    what: format!("the cell an entity of its own placement {label} stands in"),
+                    mover: "entity",
+                },
+                holds => OwnHold {
+                    what: format!(
+                        "{} its own placement {label} lays on that cell",
+                        held_block(site, key, holds)
+                    ),
+                    mover: "block",
+                },
+            });
         } else {
             others.push(placement_label(&body.placement));
         }
     }
-    let own = own_block.zip(own_label).map(|(block, own)| match block {
-        Some(block) => format!("the `{block}` its own placement {own} lays on that cell"),
-        None => format!("a block its own placement {own} lays on that cell"),
-    });
     let others = (!others.is_empty()).then(|| {
         let (placements, take) = if others.len() == 1 {
             ("placement", "takes")
@@ -732,15 +751,15 @@ fn buried_port_clause(
         )
     });
     match (own, others) {
-        (Some(own), None) => {
-            format!("port `{port}` sits on {own}; move that block or the door/window")
+        (Some(OwnHold { what, mover }), None) => {
+            format!("port `{port}` sits on {what}; move that {mover} or the door/window")
         }
         (None, Some(others)) => format!(
             "port `{port}` stands on {others}; move that door/window to an unobstructed wall or \
              pull the placements apart"
         ),
-        (Some(own), Some(others)) => format!(
-            "port `{port}` stands on {others} and sits on {own}; move that block, and move that \
+        (Some(OwnHold { what, mover }), Some(others)) => format!(
+            "port `{port}` stands on {others} and sits on {what}; move that {mover}, and move that \
              door/window to an unobstructed wall or pull the placements apart"
         ),
         (None, None) => {

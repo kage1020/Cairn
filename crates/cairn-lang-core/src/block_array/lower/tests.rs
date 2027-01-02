@@ -115,6 +115,7 @@ fn one_placed_row(
             walls: WallColumn::default(),
             cut: HashSet::new(),
             footprint: Footprint { x: width, z: 1 },
+            entity_boxes: Vec::new(),
             judged: false,
         },
     );

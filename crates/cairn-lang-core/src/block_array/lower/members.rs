@@ -52,11 +52,11 @@ pub(super) struct StructCtx<'a> {
     /// Whether the walls that end at [`Self::seat`] carry on up to the roof.
     pub(super) walls_rise: bool,
     /// The struct as written, which a member's own line is judged against.
-    pub(super) written: Written,
+    pub(super) written: Written<'a>,
     /// The span start of each member a well-formed actuator patch binds a signal to.
     pub(super) patched: HashSet<usize>,
     /// The copies of each raw member a `raw_repeat` holds.
-    pub(super) repeats: Repeats,
+    pub(super) repeats: &'a Repeats,
     /// Every `door` and `window` of the paint set, with its level's `y` offset, for a `beam` to
     /// rest on.
     pub(super) openings: Vec<(u32, &'a Member)>,
@@ -126,10 +126,13 @@ impl StructCtx<'_> {
     }
 
     /// Which members keep [`Self::dims`] below the written height.
-    pub(super) fn shortfall(&self) -> Shortfall {
+    pub(super) fn shortfall(&self) -> Shortfall<'_> {
         let written = &self.written;
         Shortfall {
-            own: written.own_rows == written.height,
+            own: written
+                .own
+                .filter(|&(_, rows)| rows == written.height)
+                .map(|(keyword, _)| keyword),
             walls: !written.placed_walls.is_empty() && written.seat > self.seat,
             roof: written.rise > self.rise,
         }
@@ -172,20 +175,21 @@ pub(super) enum RowFit {
 
 /// Which members keep the struct built below the struct as written.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Shortfall {
-    /// A member that paints nothing would reach the written height by its own rows.
-    own: bool,
+pub(super) struct Shortfall<'a> {
+    /// The keyword of a member that builds nothing and would reach the written height by its own
+    /// rows.
+    own: Option<&'a str>,
     /// A `walls` member that would reach higher paints nothing.
     walls: bool,
     /// A `roof` that would rise higher draws nothing.
     roof: bool,
 }
 
-impl Shortfall {
+impl Shortfall<'_> {
     /// The members the missing rows wait on, completing "rows N to M wait on …".
-    pub(super) fn members(self) -> &'static str {
+    pub(super) fn members(self) -> String {
         match self {
-            Self { own: true, .. } => "a `floor` or `fill` that paints nothing",
+            Self { own: Some(own), .. } => return format!("a `{own}` that builds nothing"),
             Self {
                 walls: true,
                 roof: true,
@@ -194,15 +198,16 @@ impl Shortfall {
             Self { roof: true, .. } => "a `roof` that draws nothing",
             Self { .. } => "a `walls` member that paints nothing",
         }
+        .to_owned()
     }
 
     /// The note on a member deferred to `rows` the struct as written reaches and the struct built
     /// does not, with `outcome` saying what happens to it then: "the stair is built".
     pub(super) fn note(self, rows: &str, outcome: &str) -> String {
         match self {
-            Self { own: true, .. } => format!(
-                "a `floor` or `fill` that would reach {rows} paints nothing; {outcome} once that \
-                 member's material resolves to a block"
+            Self { own: Some(own), .. } => format!(
+                "a `{own}` that would reach {rows} builds nothing; {outcome} once every slot it \
+                 reads resolves"
             ),
             Self {
                 walls: true,

@@ -3,7 +3,7 @@
 
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
-use crate::intent::{Member, MemberRole};
+use crate::intent::{DefIr, Member, MemberRole};
 use crate::resolve::ScopeResolution;
 
 use crate::block_array::Dims;
@@ -11,8 +11,9 @@ use crate::block_array::args::{diag_invalid_member, nonneg_int_or_ignore};
 use crate::block_array::material::TargetRegistry;
 
 use super::members::member_will_paint;
+use super::place::reads_a_slot;
 use super::roof_kind::{roof_draws, roof_rise};
-use super::rows::{Ground, Reach, highest_reach};
+use super::rows::{Ground, Reach, highest, reaches};
 use super::written::height_value;
 
 /// The roofs, and the member whose own rows reach highest, that widen or raise a body's extent past
@@ -22,17 +23,17 @@ pub(super) struct Raisers<'a> {
     pub(super) widest: Option<(&'a Member, u32)>,
     /// The roof that rises most over the walls, and its rise, `None` when no roof rises.
     pub(super) tallest: Option<(&'a Member, u32)>,
-    /// The member that builds and whose own rows reach highest.
-    pub(super) highest: Option<Reach<'a>>,
+    /// Every member that names rows of its own and waits on no slot.
+    pub(super) named: Vec<Reach<'a>>,
 }
 
 impl<'a> Raisers<'a> {
-    /// The raisers of `flattened` on `ground`, `paints` saying which members' material resolves,
-    /// reporting an unreadable `overhang=` on every roof.
-    pub(super) fn of(
+    /// The raisers of `flattened` on `ground`, `waits` saying which members build nothing until a
+    /// slot they read resolves, reporting an unreadable `overhang=` on every roof.
+    fn of(
         flattened: &[(u32, &'a Member)],
         ground: Ground<'_>,
-        paints: impl Fn(&Member) -> bool,
+        waits: impl Fn(&Member) -> bool,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
         let (interior_w, interior_h) = ground.footprint;
@@ -42,9 +43,9 @@ impl<'a> Raisers<'a> {
             widest: widest.filter(|&(_, overhang)| overhang > 0),
             tallest: tallest_roof(flattened, interior_w, interior_h, overhang)
                 .filter(|&(_, rise)| rise > 0),
-            highest: highest_reach(flattened, ground, |member| {
-                !needs_material(member) || paints(member)
-            }),
+            named: reaches(flattened, ground)
+                .filter(|reach| !waits(reach.member))
+                .collect(),
         }
     }
 
@@ -58,18 +59,32 @@ impl<'a> Raisers<'a> {
         self.tallest.map_or(0, |(_, rise)| rise)
     }
 
+    /// The member whose own rows reach highest.
+    pub(super) fn highest(&self) -> Option<Reach<'a>> {
+        highest(self.named.iter().copied())
+    }
+
     /// The `y` extent the members' own rows reach, saturating at `u32::MAX`, `0` with none.
     pub(super) fn own_rows(&self) -> u32 {
-        self.highest.map_or(0, Reach::extent)
+        self.highest().map_or(0, Reach::extent)
     }
 }
 
-/// Whether `member` builds nothing when its `mat_slot=` names no block, where others take a block
-/// of their own.
-fn needs_material(member: &Member) -> bool {
+/// Whether `member` builds nothing until a slot it reads resolves, where others take a block of
+/// their own.
+fn waits_on_a_slot(
+    member: &Member,
+    defs: &[DefIr],
+    scope: Option<&ScopeResolution>,
+    registry: Option<&dyn TargetRegistry>,
+    theme_missing: bool,
+) -> bool {
     match member.role {
-        MemberRole::Floor | MemberRole::BlockDisplay => true,
-        MemberRole::Fill => !member.pours_fluid(),
+        MemberRole::Fill if member.pours_fluid() => false,
+        MemberRole::Floor | MemberRole::Fill | MemberRole::BlockDisplay => {
+            !member_will_paint(member, scope, registry, theme_missing)
+        }
+        MemberRole::Hologram | MemberRole::Place => theme_missing && reads_a_slot(member, defs),
         _ => false,
     }
 }
@@ -108,10 +123,7 @@ impl<'a> Seat<'a> {
                 }
             });
         walls.or_else(|| {
-            highest_reach(flattened, ground, |member| {
-                matches!(member.role, MemberRole::Column)
-            })
-            .map(|column| Self {
+            highest(columns(flattened, ground)).map(|column| Self {
                 member: column.member,
                 y_offset: column.y_offset,
                 top: column.rows - 1,
@@ -146,8 +158,9 @@ impl<'a> Volume<'a> {
         ),
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
-        let paints = |member: &Member| member_will_paint(member, scope, registry, theme_missing);
-        let raisers = Raisers::of(flattened, ground, paints, diagnostics);
+        let waits =
+            |member: &Member| waits_on_a_slot(member, ground.defs, scope, registry, theme_missing);
+        let raisers = Raisers::of(flattened, ground, waits, diagnostics);
         let seat = Seat::of(flattened, ground, scope, registry, theme_missing);
         let (width, depth) = ground.footprint;
         let widened = |side: u32| side.saturating_add(raisers.overhang().saturating_mul(2));
@@ -170,6 +183,14 @@ impl<'a> Volume<'a> {
     pub(super) fn seat_row(&self) -> u32 {
         self.seat.map_or(0, Seat::row)
     }
+}
+
+/// The reach of each `column` of `flattened`.
+pub(super) fn columns<'a>(
+    flattened: &[(u32, &'a Member)],
+    ground: Ground<'_>,
+) -> impl Iterator<Item = Reach<'a>> {
+    reaches(flattened, ground).filter(|reach| matches!(reach.member.role, MemberRole::Column))
 }
 
 /// The first of `terms` with the largest value, or `None` with none.

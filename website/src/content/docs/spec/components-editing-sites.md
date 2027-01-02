@@ -539,19 +539,19 @@ the way. On a row from its ground row to its top, a placement takes up every cel
 footprint, the room inside its walls as much as the walls, so a strip neither crosses a room nor
 runs in at a window. Outside the footprint, a placement the walkway does not join takes up the rest
 of its box too, the overhang ring under its eaves, where its file writes air above the ground row,
-and a strip keeps the same distance on every row. One of the two
-it joins takes up only the blocks it builds in that ring, such as an eave, and leaves the rest open,
-since its own ports stand there. A placement whose top is below the row takes up none of it, so a
-strip can bridge over a lower building. When the L would cross a taken cell, the compiler searches
-that plane for a detour: the shortest route around the obstacle, and among equal-length routes the
-one with the fewest turns, with deterministic tie-breaking so the same source always lays the same
-strip.
+and a strip keeps the same distance on every row. One of the two it joins takes up only the blocks
+it builds in that ring, such as an eave, and the cells its entities stand in, and leaves the rest
+open, since its own ports stand there. A placement whose top is below the row takes up none of it,
+so a strip can bridge over a lower building. When the L would cross a taken cell, the compiler
+searches that plane for a detour: the shortest route around the obstacle, and among equal-length
+routes the one with the fewest turns, with deterministic tie-breaking so the same source always lays
+the same strip.
 
 The row falls back to the straight L, with the colliding cells skipped, only when no unobstructed
 route exists at all:
 
-- a port stands on a cell another placement of its site takes up, or on a block its own
-  placement lays on the port cell;
+- a port stands on a cell another placement of its site takes up, or on a cell its own placement
+  lays a block or stands an entity in;
 - the target is fully enclosed;
 - the search goes past the router's area cap.
 
@@ -559,9 +559,9 @@ The router searches the box spanning both ports and every placement of the walkw
 reaches the walk plane, so the cap can be reached by a distant pair of ports or by placements spread
 wide. A placement of another site is never in the way, since each site is a layout of its own.
 
-That earns one `W_WALKWAY_BLOCKED` naming the concrete cause and its remedy: move the buried door
-or window (or the block on its port cell), widen the gap, bring the two structures closer, or bring
-the placements that stretch the box closer. `--format json` carries `data: { kind:
+That earns one `W_WALKWAY_BLOCKED` naming the concrete cause and its remedy: move the buried door or
+window (or the block or entity on its port cell), widen the gap, bring the two structures closer, or
+bring the placements that stretch the box closer. `--format json` carries `data: { kind:
 "walkway_blocked", skipped: N }` when cells were skipped. When the straight L itself is past the
 cap, the walkway is not laid at all and the finding carries no `data`.
 

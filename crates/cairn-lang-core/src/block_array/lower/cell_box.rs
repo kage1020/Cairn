@@ -112,8 +112,9 @@ impl Named {
             u32::try_from(v + i64::from(ctx.overhang))
                 .expect("a cell that takes no deferral lies inside the block array")
         };
-        let y = u32::try_from(y).expect("a row that takes no deferral lies inside the block array");
-        Ok((across(x), y, across(z)))
+        // Only a member whose slot does not resolve, so that none is placed, names a row past the
+        // block array.
+        Ok((across(x), u32::try_from(y).unwrap_or(u32::MAX), across(z)))
     }
 }
 
