@@ -1,3 +1,4 @@
+use super::super::renames::Renamed;
 use super::*;
 
 fn write_pack(tmp: &Path, manifest_json: &str, data_versions_json: &str) {
@@ -1398,6 +1399,7 @@ fn bedrock_pack(data_versions: &'static str) -> Result<RegistryPack, RegistryErr
         states: None,
         sensitivity: None,
         defaults: None,
+        renames: None,
     };
     load_pack(&files, Edition::Bedrock)
 }
@@ -1977,6 +1979,7 @@ fn a_state_map_the_binary_does_not_embed_is_refused() {
         states: None,
         sensitivity: Some(NO_SENSITIVITY),
         defaults: None,
+        renames: None,
     };
     let err = load_pack(&files, Edition::Bedrock).expect_err("states not embedded");
     assert!(
@@ -2958,6 +2961,7 @@ fn a_bedrock_pack_naming_default_states_is_refused() {
 fn a_defaults_file_the_binary_does_not_embed_is_refused() {
     let files = BuiltinFiles {
         defaults: None,
+        renames: None,
         ..BUILTIN_JAVA
     };
     let err = load_pack(&files, Edition::Java).expect_err("defaults not embedded");
@@ -3521,4 +3525,65 @@ fn a_java_material_naming_a_canonical_is_refused() {
         panic!("expected CanonicalOnJava, got {err:?}");
     };
     assert_eq!(token, "a.b");
+}
+
+/// A `renames.json` whose row `mc_version` first saves `oak_slab` for `wooden_slab`.
+fn slab_renames(mc_version: &str) -> String {
+    format!(
+        r#"{{ "schema_version": 1, "namespace": "minecraft", "since": 1519, "rows": [
+            {{ "mc_version": "{mc_version}", "data_version": 3800, "ids": ["wooden_slab"],
+               "becomes": "oak_slab" }}
+        ] }}"#
+    )
+}
+
+/// [`defaults_pack`] with `renames` as its `renames` component.
+fn renames_pack(renames: &str) -> Result<RegistryPack, RegistryError> {
+    defaults_pack_with(
+        good_data_versions(),
+        &slab_defaults(LEVER_DEFAULT),
+        &[("renames", renames)],
+    )
+}
+
+#[test]
+fn a_pack_s_renames_are_read_against_its_releases_and_reach_its_hash() {
+    let pack = renames_pack(&slab_renames("1.21.4")).expect("loads");
+    let renamed = pack
+        .renames()
+        .renamed(&BlockState::bare("minecraft:wooden_slab"), 3700, 4189);
+    assert_eq!(
+        renamed,
+        [Renamed {
+            mc_version: "1.21.4",
+            state: BlockState::bare("minecraft:oak_slab"),
+        }]
+    );
+    let without = defaults_pack(&slab_defaults(LEVER_DEFAULT)).expect("loads");
+    assert_ne!(pack.bytes_hash(), without.bytes_hash());
+
+    let err = renames_pack(&slab_renames("1.20.4")).expect_err("a release before the row's");
+    assert!(
+        matches!(
+            err,
+            RegistryError::Renames {
+                source: RenamesError::Misplaced { index: 0, .. }
+            }
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_bedrock_pack_naming_renames_is_refused() {
+    let err = bedrock_dir(|dir| {
+        write_pack_with_states(
+            dir,
+            &format!(r#"{BOTH_STATE_FILES}, "renames": "renames.json""#),
+            &log_states(r#"["1.21.50", "1.21.60"]"#),
+            NO_SENSITIVITY,
+        );
+    })
+    .expect_err("a Bedrock file carries no DataVersion");
+    assert!(matches!(err, RegistryError::RenamesOnBedrock), "{err}");
 }

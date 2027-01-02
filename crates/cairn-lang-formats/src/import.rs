@@ -164,8 +164,48 @@ impl fmt::Display for SemanticLoss {
     }
 }
 
+/// A block of a Java file that the stamped target spells otherwise than the release the file was
+/// saved at, which the grids hold as the target does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RenamedBlock {
+    /// The id releases before [`Self::mc_version`] save it by.
+    pub id: String,
+    /// The id that release saves it by, the same when only its states changed.
+    pub becomes: String,
+    /// The first release to spell it so.
+    pub mc_version: String,
+    /// How many cells hold it.
+    pub cells: usize,
+}
+
+impl fmt::Display for RenamedBlock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            id,
+            becomes,
+            mc_version,
+            cells,
+        } = self;
+        let verb = if *cells == 1 { "is" } else { "are" };
+        let cells = cells_word(*cells);
+        if id == becomes {
+            write!(
+                f,
+                "{cells} of `{id}` {verb} written with the states java {mc_version} gives it"
+            )
+        } else {
+            write!(
+                f,
+                "{cells} of `{id}` {verb} written `{becomes}`, as java {mc_version} renamed it"
+            )
+        }
+    }
+}
+
 /// A structure file as the block grids it stores, before anything is written.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct DecodedStructure {
     /// The file's format.
     pub format: ImportFormat,
@@ -179,6 +219,8 @@ pub struct DecodedStructure {
     /// What of the file a raw transliteration does not carry, the loss of intent first, then each
     /// body's in the file's order, the bodies left out of `units` among them.
     pub losses: Vec<SemanticLoss>,
+    /// The blocks the stamped target spells otherwise than the file, in the file's order.
+    pub renamed: Vec<RenamedBlock>,
 }
 
 /// A decoded structure's bodies as the voxel diff compares them, which
@@ -411,10 +453,11 @@ pub fn decode_structure<R: Read>(
                material slot"
             .to_owned(),
     }];
+    let mut renamed = Vec::new();
     let (stamp, units) = match format {
-        ImportFormat::Nbt => decode_nbt(reader, stem, &mut losses)?,
-        ImportFormat::Litematic => decode_litematic(reader, &mut losses)?,
-        ImportFormat::Schem => decode_schem(reader, stem, &mut losses)?,
+        ImportFormat::Nbt => decode_nbt(reader, stem, &mut losses, &mut renamed)?,
+        ImportFormat::Litematic => decode_litematic(reader, &mut losses, &mut renamed)?,
+        ImportFormat::Schem => decode_schem(reader, stem, &mut losses, &mut renamed)?,
         ImportFormat::Mcstructure => decode_mcstructure(reader, stem, &mut losses)?,
     };
     Ok(DecodedStructure {
@@ -423,6 +466,7 @@ pub fn decode_structure<R: Read>(
         stamp,
         units,
         losses,
+        renamed,
     })
 }
 
@@ -527,12 +571,13 @@ fn decode_nbt<R: Read>(
     reader: R,
     stem: &str,
     losses: &mut Vec<SemanticLoss>,
+    renamed: &mut Vec<RenamedBlock>,
 ) -> Result<(ImportStamp, Vec<GridUnit>), ImportError> {
     let read = read_structure(reader)?;
     let stamp = java_stamp(read.data_version)?;
     let unit = GridUnit {
         name: unit_names([(stem, read.volume.dims())]).remove(0),
-        grid: grid::java_grid(&read.volume, &stamp.registry()),
+        grid: grid::java_grid(&read.volume, &stamp, renamed),
         corner: (0, 0, 0),
         comment: Vec::new(),
     };
@@ -565,13 +610,13 @@ fn decode_nbt<R: Read>(
 fn decode_litematic<R: Read>(
     reader: R,
     losses: &mut Vec<SemanticLoss>,
+    renamed: &mut Vec<RenamedBlock>,
 ) -> Result<(ImportStamp, Vec<GridUnit>), ImportError> {
     let read = read_litematic(reader)?;
     if read.regions.is_empty() {
         return Err(ImportError::NoRegions);
     }
     let stamp = java_stamp(read.data_version)?;
-    let registry = stamp.registry();
     let names = unit_names(
         read.regions
             .iter()
@@ -587,7 +632,7 @@ fn decode_litematic<R: Read>(
             let (x, y, z) = region.min_corner;
             let unit = GridUnit {
                 name,
-                grid: grid::java_grid(&region.volume, &registry),
+                grid: grid::java_grid(&region.volume, &stamp, renamed),
                 corner: region.min_corner,
                 comment: vec![format!(
                     "region `{}`, its minimum corner at {x},{y},{z} of the schematic",
@@ -606,6 +651,7 @@ fn decode_schem<R: Read>(
     reader: R,
     stem: &str,
     losses: &mut Vec<SemanticLoss>,
+    renamed: &mut Vec<RenamedBlock>,
 ) -> Result<(ImportStamp, Vec<GridUnit>), ImportError> {
     let read = read_schem(reader)?;
     let stamp = java_stamp(read.data_version)?;
@@ -623,7 +669,7 @@ fn decode_schem<R: Read>(
     };
     let unit = GridUnit {
         name,
-        grid: grid::java_grid(&read.volume, &stamp.registry()),
+        grid: grid::java_grid(&read.volume, &stamp, renamed),
         corner: (0, 0, 0),
         comment,
     };

@@ -2,17 +2,14 @@
 //! refuses before writing anything.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-use flate2::Compression;
-use flate2::write::GzEncoder;
 
 #[cfg(unix)]
 use crate::common::cairn_in;
 use crate::common::{
-    Run, cargo_bin, compile, entries, example_in_tempdir, folds_case, nbt_body, write_source,
+    Run, cargo_bin, compile, entries, example_in_tempdir, folds_case, with_data_version,
+    with_overwritten, write_source,
 };
 
 /// The warning every import prints first.
@@ -208,27 +205,36 @@ fn a_file_import_cannot_read_or_stamp_is_refused_with_nothing_written() {
     assert_eq!(fs::read(&artifact).expect("the artifact reads"), original);
 }
 
-/// The gzipped `.nbt` at `path` with the bytes that follow its one `tag` overwritten by `value`.
-fn with_overwritten(path: &Path, tag: &[u8], value: &[u8]) -> Vec<u8> {
-    let mut body = nbt_body(path);
-    let at = body
-        .windows(tag.len())
-        .position(|window| window == tag)
-        .expect("the tag is in the body")
-        + tag.len();
-    body[at..at + value.len()].copy_from_slice(value);
-    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
-    gz.write_all(&body).expect("the body gzips");
-    gz.finish().expect("the gzip finishes")
-}
+#[test]
+fn a_block_an_older_release_spelled_otherwise_is_noted_with_its_new_name() {
+    let tmp = tempfile::tempdir().expect("a temp dir");
+    let src = write_source(
+        tmp.path(),
+        "link.crn",
+        "struct link size=2x1\n  raw_block mat=minecraft:chain[axis=y] at=0,0,0\n  \
+         raw_block mat=minecraft:chain[axis=y] at=1,0,0\n",
+    );
+    let out = tmp.path().join("built");
+    let run = Run::from(compile(&src, "java", "1.21.4", &out, None));
+    assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
+    let artifact = out.join("link.nbt");
+    fs::write(&artifact, with_data_version(&artifact, 4440)).expect("write the older structure");
 
-/// The gzipped `.nbt` at `path` with its `DataVersion` set to `data_version`.
-fn with_data_version(path: &Path, data_version: i32) -> Vec<u8> {
-    with_overwritten(
-        path,
-        b"\x03\x00\x0bDataVersion",
-        &data_version.to_be_bytes(),
-    )
+    let run = import(&[&artifact]);
+    let written = out.join("link.raw.crn");
+    let reason = "the nearest shipped target after the version the file was saved at";
+    assert_eq!(
+        (run.code, run.stderr.as_str()),
+        (
+            Some(0),
+            format!(
+                "{INTENT_LOSS}\nnote: 2 cells of `minecraft:chain` are written \
+                 `minecraft:iron_chain`, as java 1.21.9 renamed it\n{}\n",
+                stamped("java", "26.3", reason, &written)
+            )
+            .as_str()
+        )
+    );
 }
 
 #[test]

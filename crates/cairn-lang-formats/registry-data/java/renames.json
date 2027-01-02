@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "namespace": "minecraft",
+  "source": "Every state of every block of each release from 1.13.2 on, run through the 26.3 server's own data fixer from that release's DataVersion to the next release's; each row is at the DataVersion whose fixer makes the change. The release lists are the server's `--reports` at 1.13.2 and misode/mcmeta's `summary` after it.",
+  "since": 1519,
+  "rows": [
+    {
+      "mc_version": "1.14",
+      "data_version": 1802,
+      "ids": ["sign"],
+      "becomes": "oak_sign"
+    },
+    {
+      "mc_version": "1.14",
+      "data_version": 1802,
+      "ids": ["wall_sign"],
+      "becomes": "oak_wall_sign"
+    },
+    {
+      "mc_version": "1.14",
+      "data_version": 1802,
+      "ids": ["stone_slab"],
+      "becomes": "smooth_stone_slab"
+    },
+    {
+      "mc_version": "1.16",
+      "data_version": 2503,
+      "ids": [
+        "andesite_wall",
+        "brick_wall",
+        "cobblestone_wall",
+        "diorite_wall",
+        "end_stone_brick_wall",
+        "granite_wall",
+        "mossy_cobblestone_wall",
+        "mossy_stone_brick_wall",
+        "nether_brick_wall",
+        "prismarine_wall",
+        "red_nether_brick_wall",
+        "red_sandstone_wall",
+        "sandstone_wall",
+        "stone_brick_wall"
+      ],
+      "states": [
+        { "when": {"north": "true"}, "set": {"north": "low"} },
+        { "when": {"north": "false"}, "set": {"north": "none"} },
+        { "when": {"east": "true"}, "set": {"east": "low"} },
+        { "when": {"east": "false"}, "set": {"east": "none"} },
+        { "when": {"south": "true"}, "set": {"south": "low"} },
+        { "when": {"south": "false"}, "set": {"south": "none"} },
+        { "when": {"west": "true"}, "set": {"west": "low"} },
+        { "when": {"west": "false"}, "set": {"west": "none"} }
+      ]
+    },
+    {
+      "mc_version": "1.16",
+      "data_version": 2518,
+      "ids": ["jigsaw"],
+      "states": [
+        { "when": {"facing": "north"}, "drop": ["facing"], "set": {"orientation": "north_up"} },
+        { "when": {"facing": "east"}, "drop": ["facing"], "set": {"orientation": "east_up"} },
+        { "when": {"facing": "south"}, "drop": ["facing"], "set": {"orientation": "south_up"} },
+        { "when": {"facing": "west"}, "drop": ["facing"], "set": {"orientation": "west_up"} },
+        { "when": {"facing": "up"}, "drop": ["facing"], "set": {"orientation": "up_north"} },
+        { "when": {"facing": "down"}, "drop": ["facing"], "set": {"orientation": "down_south"} }
+      ]
+    },
+    {
+      "mc_version": "1.16",
+      "data_version": 2531,
+      "ids": ["redstone_wire"],
+      "states": [
+        { "when": {"north": "none", "east": "none", "west": "none"}, "set": {"north": "side"} },
+        { "when": {"east": "none", "north": "none", "south": "none"}, "set": {"east": "side"} },
+        { "when": {"south": "none", "east": "none", "west": "none"}, "set": {"south": "side"} },
+        { "when": {"west": "none", "north": "none", "south": "none"}, "set": {"west": "side"} }
+      ]
+    },
+    {
+      "mc_version": "1.17",
+      "data_version": 2679,
+      "ids": ["cauldron"],
+      "states": [
+        { "when": {"level": "0"}, "drop": ["level"] },
+        { "when": {"level": "1"}, "becomes": "water_cauldron" },
+        { "when": {"level": "2"}, "becomes": "water_cauldron" },
+        { "when": {"level": "3"}, "becomes": "water_cauldron" }
+      ]
+    },
+    {
+      "mc_version": "1.17",
+      "data_version": 2680,
+      "ids": ["grass_path"],
+      "becomes": "dirt_path"
+    },
+    {
+      "mc_version": "1.20.3",
+      "data_version": 3692,
+      "ids": ["grass"],
+      "becomes": "short_grass"
+    },
+    {
+      "mc_version": "1.21.5",
+      "data_version": 4294,
+      "ids": ["creaking_heart"],
+      "states": [
+        { "when": {"active": "true"}, "drop": ["active"], "set": {"creaking_heart_state": "awake"} },
+        {
+          "when": {"active": "false"},
+          "drop": ["active"],
+          "set": {"creaking_heart_state": "uprooted"}
+        }
+      ]
+    },
+    {
+      "mc_version": "1.21.9",
+      "data_version": 4541,
+      "ids": ["chain"],
+      "becomes": "iron_chain"
+    }
+  ]
+}

@@ -258,14 +258,16 @@ python3 .github/scripts/extract_registry.py bedrock --java <path to a JDK 25>
 With `--check` it writes nothing and fails when a committed file differs from what the game says,
 which is the `Minecraft` workflow's `Registry tables match the game` check. To add a target, add its
 row to `data_versions.json` (and, for Bedrock, the pins of its palette and its state map to the
-script), run the extraction, and rerun the load check above. A Java property a state map drops
-needs a row in Bedrock's hand-written `sensitivity.json`, saying what dropping it costs, and the
-run refuses until it has one. The edition's hand-written `absent.json` lists the other edition's
-blocks it lacks, so a new version that adds one of them makes the pack refuse to load until that
-row goes. The pack refuses to load too when no version writes a token or a block a row of the
-hand-written `meanings.json` names, or a version gives the token's block a state named as the row's
-meaning token. The pack hash moves with every table, so the `builtin_*_pack_hash` snapshots in
-`cairn-lang-formats` move too.
+script), run the extraction, and rerun the load check above. A Java property a state map drops needs
+a row in Bedrock's hand-written `sensitivity.json`, saying what dropping it costs, and the run
+refuses until it has one. The edition's hand-written `absent.json` lists the other edition's blocks
+it lacks, so a new version that adds one of them makes the pack refuse to load until that row goes.
+The pack refuses to load too when no version writes a token or a block a row of the hand-written
+`meanings.json` names, or a version gives the token's block a state named as the row's meaning
+token. Java's hand-written `renames.json` needs a row for each block or state the game's data fixer
+respells on the way to the new release, which an import reads an older file by, and the pack tests
+fail while an older target's block has none. The pack hash moves with every table, so the
+`builtin_*_pack_hash` snapshots in `cairn-lang-formats` move too.
 
 The constraint catalog, `registry-data/constraints.json`, is written by hand for both editions
 ([Lint §11.4](/spec/lint/#114-constraint-catalog)), and no script regenerates it. Its loader refuses

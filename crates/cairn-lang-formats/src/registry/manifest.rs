@@ -91,6 +91,10 @@ pub struct PackFiles {
     /// default state.
     #[serde(default)]
     pub defaults: Option<String>,
+    /// The `renames` file, which only a Java pack names; without it, an import reads every file's
+    /// blocks by the ids and states it stores.
+    #[serde(default)]
+    pub renames: Option<String>,
 }
 
 #[cfg(test)]

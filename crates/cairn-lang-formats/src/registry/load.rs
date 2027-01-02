@@ -43,6 +43,7 @@ use super::manifest::PackManifest;
 use super::materials::{MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA};
 use super::meanings::{MeaningIndex, MeaningsError, SUPPORTED_MEANINGS_SCHEMA};
 use super::paintings::{PaintingIndex, PaintingsError, SUPPORTED_PAINTINGS_SCHEMA};
+use super::renames::{RenameIndex, RenamesError, SUPPORTED_RENAMES_SCHEMA};
 use super::respelled::{Respelled, respelled_at};
 use super::retired::retired_spellings;
 use super::states::{
@@ -70,6 +71,7 @@ struct BuiltinFiles {
     states: Option<&'static str>,
     sensitivity: Option<&'static str>,
     defaults: Option<&'static str>,
+    renames: Option<&'static str>,
 }
 
 macro_rules! builtin_files {
@@ -82,6 +84,11 @@ macro_rules! builtin_files {
                 "../../registry-data/",
                 $dir,
                 "/defaults.json"
+            ))),
+            Some(include_str!(concat!(
+                "../../registry-data/",
+                $dir,
+                "/renames.json"
             )))
         )
     };
@@ -98,10 +105,11 @@ macro_rules! builtin_files {
                 $dir,
                 "/sensitivity.json"
             ))),
+            None,
             None
         )
     };
-    ($dir:literal, $states:expr, $sensitivity:expr, $defaults:expr) => {
+    ($dir:literal, $states:expr, $sensitivity:expr, $defaults:expr, $renames:expr) => {
         BuiltinFiles {
             manifest: include_str!(concat!("../../registry-data/", $dir, "/pack.json")),
             data_versions: include_str!(concat!(
@@ -120,6 +128,7 @@ macro_rules! builtin_files {
             states: $states,
             sensitivity: $sensitivity,
             defaults: $defaults,
+            renames: $renames,
         }
     };
 }
@@ -159,6 +168,7 @@ pub struct RegistryPack {
     conductors: ConductorIndex,
     paintings: PaintingIndex,
     defaults: DefaultIndex,
+    renames: RenameIndex,
     bytes_hash: HashHex,
     source: PackSource,
 }
@@ -1478,6 +1488,19 @@ pub enum RegistryError {
          state; only a java pack names one"
     )]
     DefaultsOnBedrock,
+    /// The pack's `renames` component failed to validate.
+    #[error(transparent)]
+    Renames {
+        /// The validation error.
+        #[from]
+        source: RenamesError,
+    },
+    /// A Bedrock pack names a `renames` component, whose rows Java `DataVersion`s key.
+    #[error(
+        "registry pack names `renames` for bedrock, whose files carry no Java DataVersion to read \
+         its rows by; only a java pack names one"
+    )]
+    RenamesOnBedrock,
     /// `defaults` lacks a table for a targetable version, or has one for a version not in the
     /// table.
     #[error(
@@ -1879,6 +1902,12 @@ impl RegistryPack {
     #[must_use]
     pub fn defaults(&self) -> &DefaultIndex {
         &self.defaults
+    }
+
+    /// How the game respells the blocks older releases saved, empty without the component.
+    #[must_use]
+    pub fn renames(&self) -> &RenameIndex {
+        &self.renames
     }
 
     /// The pack hash the lockfile records as `inputs.registry_pack_hash`.
@@ -2402,6 +2431,7 @@ enum Component {
     Conductors,
     Paintings,
     Defaults,
+    Renames,
 }
 
 impl Component {
@@ -2421,6 +2451,7 @@ impl Component {
             Self::Conductors => "conductors",
             Self::Paintings => "paintings",
             Self::Defaults => "defaults",
+            Self::Renames => "renames",
         }
     }
 
@@ -2440,6 +2471,7 @@ impl Component {
             Self::Conductors => SUPPORTED_CONDUCTORS_SCHEMA,
             Self::Paintings => SUPPORTED_PAINTINGS_SCHEMA,
             Self::Defaults => SUPPORTED_DEFAULTS_SCHEMA,
+            Self::Renames => SUPPORTED_RENAMES_SCHEMA,
         }
     }
 
@@ -2502,6 +2534,7 @@ impl ComponentSource for BuiltinFiles {
             Component::Conductors => self.conductors,
             Component::Paintings => self.paintings,
             Component::Defaults => embedded(self.defaults, "defaults")?,
+            Component::Renames => embedded(self.renames, "renames")?,
         }))
     }
 
@@ -2615,15 +2648,10 @@ fn load_pack(
         connection_tables(source, &manifest, &data_versions, &blocks)?;
     let (conductors, conductors_text) =
         conductor_tables(source, &manifest, &data_versions, &blocks, states.as_ref())?;
-    let (paintings, paintings_text) = optional_component(
-        source,
-        Component::Paintings,
-        manifest.files.paintings.as_deref(),
-        |catalog| PaintingIndex::from_catalog(catalog, &data_versions),
-        PaintingIndex::empty,
-    )?;
+    let (paintings, paintings_text) = painting_tables(source, &manifest, &data_versions)?;
     let (defaults, defaults_text) = default_states(source, &manifest, &data_versions, &blocks)?;
     validate_row_defaults(&defaults, &connections, &conductors)?;
+    let (renames, renames_text) = rename_rows(source, &manifest, &data_versions)?;
 
     let bytes_hash = texts_hash(
         &manifest_text,
@@ -2640,6 +2668,7 @@ fn load_pack(
             (&manifest.files.conductors, &conductors_text),
             (&manifest.files.paintings, &paintings_text),
             (&manifest.files.defaults, &defaults_text),
+            (&manifest.files.renames, &renames_text),
         ],
     );
     Ok(RegistryPack {
@@ -2655,6 +2684,7 @@ fn load_pack(
         conductors,
         paintings,
         defaults,
+        renames,
         bytes_hash,
         source: source.provenance(),
     })
@@ -2712,6 +2742,36 @@ fn state_maps<'s>(
         blocks,
     )?;
     Ok((Some(index), Some(states_text), Some(sensitivity_text)))
+}
+
+/// The painting tables, and the text they came from.
+fn painting_tables<'s>(
+    source: &'s impl ComponentSource,
+    manifest: &PackManifest,
+    data_versions: &DataVersionTable,
+) -> Result<(PaintingIndex, ComponentText<'s>), RegistryError> {
+    optional_component(
+        source,
+        Component::Paintings,
+        manifest.files.paintings.as_deref(),
+        |catalog| PaintingIndex::from_catalog(catalog, data_versions),
+        PaintingIndex::empty,
+    )
+}
+
+/// The renames, and the text they came from.
+fn rename_rows<'s>(
+    source: &'s impl ComponentSource,
+    manifest: &PackManifest,
+    data_versions: &DataVersionTable,
+) -> Result<(RenameIndex, ComponentText<'s>), RegistryError> {
+    optional_component(
+        source,
+        Component::Renames,
+        manifest.files.renames.as_deref(),
+        |catalog| RenameIndex::from_catalog(catalog, data_versions),
+        RenameIndex::empty,
+    )
 }
 
 /// An optional component's index and text, or its empty index when the manifest names none.
@@ -3332,6 +3392,9 @@ fn validate_manifest(manifest: &PackManifest, expected: Edition) -> Result<(), R
     }
     if expected == Edition::Bedrock && manifest.files.defaults.is_some() {
         return Err(RegistryError::DefaultsOnBedrock);
+    }
+    if expected == Edition::Bedrock && manifest.files.renames.is_some() {
+        return Err(RegistryError::RenamesOnBedrock);
     }
     Ok(())
 }

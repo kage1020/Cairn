@@ -64,6 +64,9 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     for loss in &import.decoded.losses {
         errln!("warning[W_SEMANTIC_LOSS]: {loss}");
     }
+    for renamed in &import.decoded.renamed {
+        errln!("note: {renamed}");
+    }
     let lines = LineStarts::new(source);
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
