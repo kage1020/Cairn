@@ -27,6 +27,7 @@ mod name_case;
 mod output;
 mod pipeline;
 mod report;
+mod site_commands;
 mod staging;
 mod structure_file;
 

@@ -1,16 +1,19 @@
 //! A Java world save, as a structure file is placed in one (`spec/versioning-editions`
 //! "Cross-version application"): the version its `level.dat` records, the `DataVersion` a
 //! structure file is stamped with, the structure id a file is placed under and the file in the
-//! world that id names, and how the two versions stand.
+//! world that id names, the data pack function that places a site, and how the two versions stand.
 
 mod entries;
 mod level_dat;
+mod site_function;
 mod structure_file;
 mod structure_id;
 
 pub use level_dat::{LEVEL_DAT, LevelDatError, WorldVersion, read_level_dat, worlds_in};
+pub use site_function::{DATA_PACK, data_pack_meta, function_file, place_template, site_function};
 pub use structure_file::{
     MissingLists, SchematicFormat, StructureFileError, StructureList, read_structure_data_version,
+    read_structure_size,
 };
 pub use structure_id::{DEFAULT_NAMESPACE, IdPart, Namespace, StructureId, StructureIdError};
 

@@ -448,11 +448,16 @@ pub(crate) enum Command {
             Only Java worlds are installed into: a Bedrock world or a `.mcstructure` file is \
             refused (`E_INSTALL_EDITION_UNSUPPORTED`). A world open in the game keeps each \
             structure it has looked up until `/reload`.\n\n\
+            With `--lock`, the lockfile of a compiled `site`, the run also installs a function \
+            that places the site's structures where the lockfile records them, in the data pack \
+            `cairn` of the world: after `/reload`, `/function <namespace>:<site>` builds the \
+            site.\n\n\
             Exits 0 when every file is installed, or, under `--dry-run`, passes the checks, \
             warnings allowed; 1 when a file is refused, the world is a Bedrock one or its \
-            `level.dat` cannot be read, or a write fails; and 2 when the world's `level.dat` or a structure \
-            file cannot be located, `--name` is given with more than one file, or two files \
-            would install under one id."
+            `level.dat` cannot be read, or a write fails; and 2 when the world's `level.dat`, a \
+            structure file or the lockfile cannot be located, `--name` is given with more than \
+            one file, two files would install under one id, or `--lock` names the lockfile of a \
+            source with no `site`."
     )]
     Install(InstallArgs),
     /// Experimental: print one stage of a .crn source file's redstone pipeline as JSON.
@@ -575,7 +580,20 @@ pub(crate) struct InstallArgs {
             not end in `.nbt`, which the game adds itself (`E_INVALID_STRUCTURE_ID`)"
     )]
     pub(crate) name: Option<String>,
-    /// Overwrite a structure file already at an id's path.
+    /// The lockfile of a compiled `site`, whose structures a function is installed to place.
+    #[arg(
+        long,
+        long_help = "The lockfile `cairn compile` wrote with the structure files of a `site`. \
+            The run then installs one more file, the function `<namespace>:<site>` of the data \
+            pack `cairn` in the world's `datapacks` folder, and `/reload` and \
+            `/function <namespace>:<site>` build the site from where they are run, each \
+            structure at the position the lockfile records. Every structure file of each site \
+            the lockfile records has to be given, and of the size it records \
+            (`E_SITE_FILE_MISMATCH`); a lockfile that cannot be read is refused \
+            (`E_LOCK_UNREADABLE`)"
+    )]
+    pub(crate) lock: Option<PathBuf>,
+    /// Overwrite a file already where one would be installed.
     #[arg(long)]
     pub(crate) replace: bool,
     /// Install a file older than the world, which the game upgrades as it loads.

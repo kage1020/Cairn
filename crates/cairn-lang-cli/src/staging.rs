@@ -17,6 +17,8 @@ pub enum Kind {
     Lockfile,
     Source,
     Structure,
+    Function,
+    DataPack,
 }
 
 impl fmt::Display for Kind {
@@ -26,6 +28,8 @@ impl fmt::Display for Kind {
             Self::Lockfile => f.write_str("lockfile"),
             Self::Source => f.write_str("source"),
             Self::Structure => f.write_str("structure file"),
+            Self::Function => f.write_str("function"),
+            Self::DataPack => f.write_str("data pack"),
         }
     }
 }

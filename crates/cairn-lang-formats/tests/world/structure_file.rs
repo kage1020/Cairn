@@ -8,6 +8,7 @@ use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_targ
 use cairn_lang_formats::java_structure::{build_structure_tag, write_compound_gzip};
 use cairn_lang_formats::world::{
     SchematicFormat, StructureFileError, StructureList, read_structure_data_version,
+    read_structure_size,
 };
 use cairn_lang_nbt::NbtReadError;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
@@ -229,4 +230,20 @@ fn an_array_longer_than_any_structure_holds_is_refused_before_its_elements_are_r
         ),
         "{err:?}"
     );
+}
+
+#[test]
+fn a_structures_size_is_the_three_integers_its_root_holds() {
+    let sized = |size: Tag| {
+        let mut root = cottage("1.21.4");
+        root.insert("size", size);
+        read_structure_size(&gzip(&root)).expect("NBT")
+    };
+    assert_eq!(
+        read_structure_size(&gzip(&cottage("1.21.4"))).expect("NBT"),
+        Some([11, 10, 9])
+    );
+    assert_eq!(sized(Tag::List(List::of_ints([3, 4]))), None);
+    assert_eq!(sized(Tag::List(List::of_ints([3, 4, 5, 6]))), None);
+    assert_eq!(sized(Tag::Int(3)), None);
 }

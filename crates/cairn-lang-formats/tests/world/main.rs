@@ -6,6 +6,7 @@ pub mod common;
 
 mod cross_version;
 mod level_dat;
+mod site_function;
 mod structure_file;
 mod structure_id;
 

@@ -2,6 +2,7 @@
 //! each held to the world's version (`spec/versioning-editions` "Cross-version application").
 
 use std::borrow::Cow;
+use std::fmt;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use cairn_lang_formats::shell::shell_argument;
 use cairn_lang_formats::world::{
-    CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
+    CrossVersion, DATA_PACK, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
     StructureFileError, StructureId, StructureIdError, WorldVersion, read_level_dat,
     read_structure_data_version, recompile_target, worlds_in,
 };
@@ -25,18 +26,50 @@ use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_fol
 use crate::report::{path_span, shown_path};
 use crate::staging::{Kind, StagedSet};
 
+mod site;
+
 /// The exit code of a refused file or world.
 const REFUSED: u8 = 1;
 
 /// The exit code of a structure file or world that cannot be located, or unusable arguments.
 const NOT_LOCATED: u8 = 2;
 
-/// A structure file that passed every check, waiting to be written.
+/// A file that passed every check, waiting to be written.
 struct Planned {
-    id: StructureId,
+    entry: Entry,
     bytes: Vec<u8>,
     target: PathBuf,
     replacing: bool,
+}
+
+/// What a run writes into a world.
+enum Entry {
+    /// A structure file, as the id it loads under.
+    Structure(StructureId),
+    /// The function that places a site.
+    Function(StructureId),
+    /// The `pack.mcmeta` of the data pack that holds the functions.
+    DataPack,
+}
+
+impl Entry {
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Structure(_) => Kind::Structure,
+            Self::Function(_) => Kind::Function,
+            Self::DataPack => Kind::DataPack,
+        }
+    }
+}
+
+impl fmt::Display for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Structure(id) => write!(f, "{id}"),
+            Self::Function(id) => write!(f, "function {id}"),
+            Self::DataPack => write!(f, "data pack {DATA_PACK}"),
+        }
+    }
 }
 
 /// The world a run installs into.
@@ -92,22 +125,34 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
         .inspect_err(|err| report_invalid_namespace(&args.namespace, err))
         .ok();
     let pack = builtin_pack(Edition::Java);
-    let mut planned = Vec::new();
-    let mut refused: Option<u8> = namespace.is_none().then_some(REFUSED);
-    for (path, name) in args.structures.iter().zip(&names) {
-        match check_structure(path, name, namespace.as_ref(), args, &world, pack) {
-            Ok(plan) => planned.push(plan),
-            Err(code) => refused = Some(refused.map_or(code, |worst| worst.max(code))),
-        }
-    }
+    let checked: Vec<Result<Planned, u8>> = args
+        .structures
+        .iter()
+        .zip(&names)
+        .map(|(path, name)| check_structure(path, name, namespace.as_ref(), args, &world, pack))
+        .collect();
+    let sites = args.lock.as_deref().map_or(Ok(Vec::new()), |lock| {
+        site::check_sites(lock, &checked, namespace.as_ref(), args, &world)
+    });
+    let refused = checked
+        .iter()
+        .filter_map(|check| check.as_ref().err().copied())
+        .chain(sites.as_ref().err().copied())
+        .chain(namespace.is_none().then_some(REFUSED))
+        .max();
     if let Some(code) = refused {
         return ExitCode::from(code);
     }
+    let planned: Vec<Planned> = checked
+        .into_iter()
+        .chain(sites.map(Vec::into_iter).into_iter().flatten().map(Ok))
+        .flatten()
+        .collect();
     if args.dry_run {
         for plan in &planned {
             outln!(
                 "would install {} at {}{}",
-                plan.id,
+                plan.entry,
                 shown_path(&plan.target),
                 replacing(plan),
             );
@@ -179,10 +224,11 @@ fn check_structure(
         return Err(REFUSED);
     };
     let target = id.file_in(world.path, &world.version);
-    let replacing = check_target(path, &id, &target, args);
+    let installs = format!("{} would install as `{id}`", path_span(path));
+    let replacing = check_target(&installs, Kind::Structure, &target, args);
     match replacing {
         Some(replacing) if holds => Ok(Planned {
-            id,
+            entry: Entry::Structure(id),
             bytes,
             target,
             replacing,
@@ -229,15 +275,13 @@ fn checked_id(
     }
 }
 
-/// Whether installing `id` at `target` replaces a file there, `None` once the reason the world
-/// cannot take it there is reported.
-fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs) -> Option<bool> {
-    let shown = path_span(path);
+/// Whether installing a `kind` at `target` replaces a file there, `None` once the reason the world
+/// cannot take it there, led by what `installs`, is reported.
+fn check_target(installs: &str, kind: Kind, target: &Path, args: &InstallArgs) -> Option<bool> {
     let replacing = match fs::symlink_metadata(target) {
         Ok(meta) if meta.is_dir() => {
             errln!(
-                "error[E_STRUCTURE_EXISTS]: {shown} would install as `{id}`, at {}, which is a \
-                 folder",
+                "error[E_STRUCTURE_EXISTS]: {installs}, at {}, which is a folder",
                 path_span(target),
             );
             errln!("  fix: move that folder aside, or install under another id");
@@ -245,11 +289,10 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
         }
         Ok(_) if !args.replace => {
             errln!(
-                "error[E_STRUCTURE_EXISTS]: {shown} would install as `{id}`, and the world \
-                 already has a structure file at {}",
+                "error[E_STRUCTURE_EXISTS]: {installs}, and the world already has a {kind} at {}",
                 path_span(target),
             );
-            if args.structures.len() == 1 {
+            if kind == Kind::Structure && args.structures.len() == 1 {
                 errln!(
                     "  fix: pass `--replace` to overwrite it, or `--name` to install under \
                      another name"
@@ -266,8 +309,8 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
         Err(err) if is_absent(&err) => {
             if let Some(blocked) = target.parent().and_then(entry_in_the_way) {
                 errln!(
-                    "error[E_WORLD_UNWRITABLE]: {shown} would install as `{id}`, at {}, and \
-                     {} is a file, not the folder that path goes through",
+                    "error[E_WORLD_UNWRITABLE]: {installs}, at {}, and {} is a file, not the \
+                     folder that path goes through",
                     path_span(target),
                     path_span(blocked),
                 );
@@ -277,7 +320,7 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             false
         }
         Err(err) => {
-            report_unlookable(path, id, target, &err);
+            report_unlookable(installs, target, &err);
             return None;
         }
     };
@@ -286,8 +329,8 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Ok(_) => {
                 errln!(
-                    "error[E_STRUCTURE_EXISTS]: {shown} would install as `{id}`, and the world \
-                     has a file at {}, which the install writes through",
+                    "error[E_STRUCTURE_EXISTS]: {installs}, and the world has a file at {}, \
+                     which the install writes through",
                     path_span(scratch),
                 );
                 errln!(
@@ -298,28 +341,27 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
                 return None;
             }
             Err(err) => {
-                report_unlookable(path, id, scratch, &err);
+                report_unlookable(installs, scratch, &err);
                 return None;
             }
         }
     }
     if let Err(failed) = try_first_entry(target) {
-        report_first_entry(path, id, target, &failed);
+        report_first_entry(installs, target, &failed);
         return None;
     }
     Some(replacing)
 }
 
 /// The refusal of `target`, whose first entry the checks could not make or remove again.
-fn report_first_entry(path: &Path, id: &StructureId, target: &Path, failed: &FirstEntry) {
+fn report_first_entry(installs: &str, target: &Path, failed: &FirstEntry) {
     let (entry, err, outcome) = match failed {
         FirstEntry::Unmade(entry, err) => (entry, err, "cannot be made"),
         FirstEntry::Unremoved(entry, err) => (entry, err, "was made but cannot be removed"),
     };
     errln!(
-        "error[E_WORLD_UNWRITABLE]: {} would install as `{id}`, at {}, and {}, the first entry \
-         the install makes, {outcome}: {err}",
-        path_span(path),
+        "error[E_WORLD_UNWRITABLE]: {installs}, at {}, and {}, the first entry the install \
+         makes, {outcome}: {err}",
         path_span(target),
         path_span(entry),
     );
@@ -406,10 +448,9 @@ fn unwritable_fix(folder: &Path, kind: io::ErrorKind) -> String {
 }
 
 /// The refusal of a path in the world that cannot be looked at.
-fn report_unlookable(path: &Path, id: &StructureId, at: &Path, err: &io::Error) {
+fn report_unlookable(installs: &str, at: &Path, err: &io::Error) {
     errln!(
-        "error[E_WORLD_UNWRITABLE]: {} would install as `{id}`, and {} cannot be looked at: {err}",
-        path_span(path),
+        "error[E_WORLD_UNWRITABLE]: {installs}, and {} cannot be looked at: {err}",
         path_span(at),
     );
     errln!("  fix: make the world's folder readable and writable, then install again");
@@ -555,7 +596,7 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
         {
             Some(Err(failure)) => Some((failure.to_string(), failure.error_kind())),
             _ => staged
-                .stage(&plan.target, Kind::Structure, |file| {
+                .stage(&plan.target, plan.entry.kind(), |file| {
                     file.write_all(&plan.bytes)
                 })
                 .err()
@@ -575,11 +616,12 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             for plan in planned {
                 outln!(
                     "installed {} at {}{}",
-                    plan.id,
+                    plan.entry,
                     shown_path(&plan.target),
                     replacing(plan),
                 );
             }
+            site::report_functions(planned);
             ExitCode::SUCCESS
         }
         Err(failure) => {

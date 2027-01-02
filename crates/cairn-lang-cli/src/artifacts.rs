@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::BlockArrayIr;
+use cairn_lang_core::lock::Lockfile;
 use cairn_lang_formats::build::artifact::{PreparedArtifact, prepare_artifact};
 use cairn_lang_formats::build::run_level::{
     RunLevelMessage, RunLevelNote, artifact_collision, backend_refusal,
@@ -669,8 +670,11 @@ fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     }
 }
 
-/// Write the prepared structures and the lockfile as one set: all of them, or the directory as
-/// it was.
+/// Write the prepared structures and the lockfile as one set, and return the lockfile.
+///
+/// # Errors
+///
+/// The exit code of a write that failed, with the directory as it was.
 pub(crate) fn write_artifacts_and_lock(
     prepared: &[(PathBuf, PreparedStructure<'_>)],
     source: &str,
@@ -678,7 +682,7 @@ pub(crate) fn write_artifacts_and_lock(
     edition: Edition,
     target: &ResolvedTarget,
     lock_path: &Path,
-) -> ExitCode {
+) -> Result<Lockfile, ExitCode> {
     let mut staged = staging::StagedSet::default();
     for (path, structure) in prepared {
         if let Err(failure) =
@@ -686,19 +690,21 @@ pub(crate) fn write_artifacts_and_lock(
         {
             staged.discard();
             errln!("error: {failure}");
-            return ExitCode::from(1);
+            return Err(ExitCode::from(1));
         }
     }
 
-    let lock_body = match build_lockfile(source, block_ir, edition, target)
+    let (lockfile, lock_body) = match build_lockfile(source, block_ir, edition, target)
         .map_err(|err| err.to_string())
-        .and_then(|lockfile| lockfile.to_yaml().map_err(|err| err.to_string()))
-    {
-        Ok(body) => body,
+        .and_then(|lockfile| {
+            let body = lockfile.to_yaml().map_err(|err| err.to_string())?;
+            Ok((lockfile, body))
+        }) {
+        Ok(built) => built,
         Err(err) => {
             staged.discard();
             errln!("error: {err}");
-            return ExitCode::from(1);
+            return Err(ExitCode::from(1));
         }
     };
     if let Err(failure) = staged.stage(lock_path, staging::Kind::Lockfile, |file| {
@@ -706,7 +712,7 @@ pub(crate) fn write_artifacts_and_lock(
     }) {
         staged.discard();
         errln!("error: {failure}");
-        return ExitCode::from(1);
+        return Err(ExitCode::from(1));
     }
 
     match staged.commit() {
@@ -715,11 +721,11 @@ pub(crate) fn write_artifacts_and_lock(
             for path in written {
                 outln!("wrote {}", path.display());
             }
-            ExitCode::SUCCESS
+            Ok(lockfile)
         }
         Err(failure) => {
             errln!("error: {failure}");
-            ExitCode::from(1)
+            Err(ExitCode::from(1))
         }
     }
 }

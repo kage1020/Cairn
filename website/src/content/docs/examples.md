@@ -26,7 +26,9 @@ here](#start-here) and through `manor.crn`.
 A build with a circuit keeps it in the layers under its floor, so its structure starts that many
 blocks under the floor. The comment at the top of each says how far down to place it.
 `farmstead.crn` is a `site`: it writes a structure for each building and each walkway, and its
-lockfile lists the origin of each.
+lockfile lists the origin of each. The compile ends with the commands that place them, and
+`cairn install --lock` puts those in one function
+([Tutorial](/tutorial/#6-several-buildings)).
 
 ## Start here
 

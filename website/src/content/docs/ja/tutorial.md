@@ -219,6 +219,15 @@ site hamlet:
 
 **48³ というストラクチャーブロックの制限はなくなります。** 1 つのストラクチャーブロックに収まらない村も、`site` の上で複数の `def` を組み合わせれば作れます。
 
+コンパイルすると、建物と通路ごとに構造ファイルが書き出され、最後に、それらを同じ位置から置くコマンドが表示されます。Java では、`cairn install` がそのコマンドを 1 つの関数にまとめるので、村を一度に建てられます。ワールドを保存したリリースに合わせて村をコンパイルし、ソースの隣のロックファイルと一緒にインストールします。
+
+```sh
+cairn compile examples/village.crn --edition java --target 1.21.4 --out village
+cairn install village/*.nbt --lock examples/village.crn.lock --world ~/.minecraft/saves/MyWorld
+```
+
+ゲームの中で、村を建て始めたい位置に立ち、`/reload`、`/function minecraft:hamlet` の順に実行してください。Bedrock では、ファイルをビヘイビアーパックの `structures` フォルダに置き、コンパイルの最後に表示される `/structure load` のコマンドを実行します。
+
 続きは[コンポーネント・編集・複数建築](/ja/spec/components-editing-sites/)で。
 
 ## 次に読むもの
