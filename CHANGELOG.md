@@ -36,6 +36,10 @@
   of the ids that spell it, the state written as the entry is of a Java block the target does not
   declare and the entry's own id spelling it is not written as the entry, or the map refuses the id
   alone, with its `StateRefusal`.
+- *(formats)* `registry::VersionStates::canonical_states` pairs each Java block with a state
+  instead of an `Option` of one, so a caller matching on `Some` or `None` no longer compiles. A
+  state the given pairs leave out is filled at the Java default where the block's family holds
+  one, and at each value the family holds otherwise, where the pair was `None`.
 
 - *(core)* `block_array::UnknownId` has a new field, `token_writes`, which says whether the
   target's state map writes the id's canonical token apart, so a struct literal naming every field
@@ -1828,7 +1832,7 @@
 - Keep an import's site at its file's corner and leave out the voids of chunks it drops
 - Pass the body's context to its target findings
 - Name ripple cells by the footprint and keep each body's lowering in one map
-- Decide a usable void= in one place, and offer the layers a counter needs
+- Decide a usable void= in one place
 - Format the duplicate-header test
 - Pin an empty first header, place the dedup rule after the table, and name what a repeat skips
 - Name the member line the edit-as-a-name test reads
