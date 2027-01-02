@@ -91,13 +91,25 @@ impl Tract {
         .expect("a string takes every write");
     }
 
-    /// The cells inside its walls, from the low corner of the body.
-    fn room(self) -> impl Iterator<Item = (u32, u32, u32)> {
+    /// The cells inside its walls, from the low corner of the body, up to the base of each of
+    /// `tracts` that stands on it.
+    fn room(self, tracts: &[Self]) -> impl Iterator<Item = (u32, u32, u32)> {
         let ((low_x, base, low_z), (wide, deep)) = (self.at, self.size);
-        (base + 1..=base + self.height).flat_map(move |y| {
-            (low_z + 1..low_z + deep - 1)
-                .flat_map(move |z| (low_x + 1..low_x + wide - 1).map(move |x| (x, y, z)))
-        })
+        (base + 1..=base + self.height)
+            .flat_map(move |y| {
+                (low_z + 1..low_z + deep - 1)
+                    .flat_map(move |z| (low_x + 1..low_x + wide - 1).map(move |x| (x, y, z)))
+            })
+            .filter(move |&cell| !tracts.iter().any(|tract| tract.takes(cell, base)))
+    }
+
+    /// Whether `cell` lies over its base, it standing on a footprint based on row `under`.
+    fn takes(self, (x, y, z): (u32, u32, u32), under: u32) -> bool {
+        let ((low_x, base, low_z), (wide, deep)) = (self.at, self.size);
+        under < base
+            && base < y
+            && (low_x..low_x + wide).contains(&x)
+            && (low_z..low_z + deep).contains(&z)
     }
 }
 
@@ -253,7 +265,7 @@ fn assert_rooms(tracts: &[Tract]) {
     let air = Air::of(array);
     let outside = air.reached_from(0);
     let (ring_x, _, ring_z) = array.at_origin;
-    for (x, y, z) in tracts.iter().flat_map(|tract| tract.room()) {
+    for (x, y, z) in tracts.iter().flat_map(|tract| tract.room(tracts)) {
         let cell = [x + ring_x, y, z + ring_z];
         let held = state_at(array, cell[0], y, cell[2]).id.as_str();
         assert!(
