@@ -37,7 +37,7 @@ fn under_level<'a>(
     }
 }
 
-/// What a body's walls and roofs ask for as written, whether or not they paint or draw.
+/// What a body's members ask for as written, whether or not they paint or draw.
 #[derive(Debug)]
 pub(super) struct Written {
     /// Every row the placed `walls` members are written to.
@@ -50,7 +50,7 @@ pub(super) struct Written {
     pub(super) own_rows: u32,
     /// The tallest rise of a roof whose line says its shape.
     pub(super) rise: u32,
-    /// The `y` extent of the body with every placed `walls` member painted and every roof drawn.
+    /// The `y` extent of the body with every placed member painted and every roof drawn.
     pub(super) height: u32,
     /// The `y` extent [`Self::height`] could grow to once a roof whose line does not say its shape
     /// draws.
