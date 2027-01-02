@@ -1,0 +1,168 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: garden
+    slots:
+      floor:
+        kind: Token
+        value: cobblestone
+      post:
+        kind: Token
+        value: spruce_log
+      roof:
+        kind: Token
+        value: dark_oak_stairs
+      finial:
+        kind: Token
+        value: spruce_fence
+    selectors: []
+defs: []
+sites: []
+structs:
+  - name: pavilion
+    size:
+      w: 7
+      h: 7
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - address: "column[0]"
+        role:
+          kind: Column
+        mat_slot: post
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 0
+              y: 1
+              z: 0
+          height:
+            kind: Int
+            value: 3
+          repeat:
+            kind: Int
+            value: 4
+          step:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 0
+        intent_state: {}
+      - address: "column[3]"
+        role:
+          kind: Column
+        mat_slot: post
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 0
+              y: 1
+              z: 6
+          height:
+            kind: Int
+            value: 3
+          repeat:
+            kind: Int
+            value: 4
+          step:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 0
+        intent_state: {}
+      - address: "column[1]"
+        role:
+          kind: Column
+        mat_slot: post
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 0
+              y: 1
+              z: 2
+          height:
+            kind: Int
+            value: 3
+          repeat:
+            kind: Int
+            value: 2
+          step:
+            kind: Coord
+            value:
+              x: 0
+              y: 0
+              z: 2
+        intent_state: {}
+      - address: "column[2]"
+        role:
+          kind: Column
+        mat_slot: post
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 2
+          height:
+            kind: Int
+            value: 3
+          repeat:
+            kind: Int
+            value: 2
+          step:
+            kind: Coord
+            value:
+              x: 0
+              y: 0
+              z: 2
+        intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: hip
+          overhang:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: finial
+        address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: finial
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 3
+              y: 9
+              z: 3
+          to:
+            kind: Coord
+            value:
+              x: 3
+              y: 10
+              z: 3
+        intent_state: {}

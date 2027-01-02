@@ -62,9 +62,9 @@ pub(super) fn fill_roof(
         diagnostics,
     );
 
-    let (roof_w, roof_h, wall_top) = (ctx.dims.x, ctx.dims.z, ctx.wall_top);
+    let (roof_w, roof_h, seat) = (ctx.dims.x, ctx.dims.z, ctx.seat);
     canvas.declare(Declared::boxed(
-        ctx.footprint_box(wall_top.saturating_add(1), wall_top.saturating_add(rise)),
+        ctx.footprint_box(seat.saturating_add(1), seat.saturating_add(rise)),
         Some(Face::Up),
     ));
     match drawn {
@@ -113,15 +113,15 @@ enum Drawn {
 impl Drawn {
     /// The voxels `member` draws over the body of `ctx`, or `None` when it draws nothing.
     fn of(member: &Member, ctx: &StructCtx<'_>) -> Option<Self> {
-        let (roof_w, roof_h, wall_top) = (ctx.dims.x, ctx.dims.z, ctx.wall_top);
+        let (roof_w, roof_h, seat) = (ctx.dims.x, ctx.dims.z, ctx.seat);
         Some(match roof_draws(member)? {
-            RoofKind::Gable => Self::Gable(gable_voxels(roof_w, roof_h, wall_top)),
+            RoofKind::Gable => Self::Gable(gable_voxels(roof_w, roof_h, seat)),
             RoofKind::Shed => {
                 let slope_to = slope_to_of(member)?;
-                Self::Shed(shed_voxels(roof_w, roof_h, wall_top, slope_to), slope_to)
+                Self::Shed(shed_voxels(roof_w, roof_h, seat, slope_to), slope_to)
             }
-            RoofKind::Hip => Self::Hip(hip_voxels(roof_w, roof_h, wall_top)),
-            RoofKind::Flat => Self::Flat(flat_voxels(roof_w, roof_h, wall_top)),
+            RoofKind::Hip => Self::Hip(hip_voxels(roof_w, roof_h, seat)),
+            RoofKind::Flat => Self::Flat(flat_voxels(roof_w, roof_h, seat)),
         })
     }
 

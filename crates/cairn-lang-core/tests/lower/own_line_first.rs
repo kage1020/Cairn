@@ -220,10 +220,7 @@ fn a_roof_over_a_lower_storey_is_refused_for_its_shape_before_it_is_deferred() {
 
 #[test]
 fn an_entity_at_a_triple_whose_facing_is_wrong_is_refused_beside_walls_that_paint_nothing() {
-    let src = unpainted(
-        "item_frame at=1,2,1 facing=sideways\n  painting at=1,2,1 variant=kebab\n  \
-         item_frame at=1,2,2 facing=up",
-    );
+    let src = unpainted("item_frame at=1,2,1 facing=sideways\n  painting at=1,2,1 variant=kebab");
     let out = lowered(&src);
     assert_eq!(
         after_no_theme(&findings(&src, &out)),
@@ -242,15 +239,6 @@ fn an_entity_at_a_triple_whose_facing_is_wrong_is_refused_beside_walls_that_pain
                 vec![
                     "write `facing=` with the way it faces, one of north, south, east, west: it \
                      hangs on the block behind it",
-                ],
-            ),
-            (
-                DiagnosticCode::DeferredMember,
-                "item_frame at=1,2,2 facing=up",
-                "item_frame `at=1,2,2` does not fit in the struct (dims.y=1)",
-                vec![
-                    "a `walls` member that would reach this row paints nothing; the block is \
-                     placed once that member's material resolves to a block",
                 ],
             ),
         ],

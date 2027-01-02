@@ -1,11 +1,10 @@
-//! A `raw_repeat`'s copies and a `column` or `arch` series, and the rows an imported raw member
-//! sizes the volume to (`spec/materials-themes` "Raw blocks").
+//! A `raw_repeat`'s copies and a `column` or `arch` series (`spec/materials-themes` "Raw blocks").
 
 use std::collections::HashMap;
 
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
-use crate::intent::{Member, MemberRole};
+use crate::intent::Member;
 
 use crate::block_array::IMPORTED_ORIGIN;
 use crate::block_array::args::diag_invalid_member;
@@ -267,72 +266,4 @@ pub(super) fn origin_refusal(member: &Member) -> Option<Diagnostic> {
                 .to_owned(),
         ],
     ))
-}
-
-/// The member whose rows reach highest of those [`highest_member`] reads.
-#[derive(Clone, Copy)]
-pub(super) struct HighestMember<'a> {
-    pub(super) member: &'a Member,
-    /// The offset of the `level` it is written under, `0` in the body.
-    pub(super) y_offset: u32,
-    /// One more than the highest row it reaches with every copy, counting its `level`.
-    pub(super) rows: u128,
-    pub(super) repeat: Repeat,
-}
-
-impl HighestMember<'_> {
-    /// The `y` extent it reaches, saturating at `u32::MAX`.
-    pub(super) fn extent(self) -> u32 {
-        u32::try_from(self.rows).unwrap_or(u32::MAX)
-    }
-}
-
-/// The member of `flattened` whose rows reach highest with every copy, of the floors `paints` says
-/// are painted and the imported raw members, the first of a tie, or `None` with none.
-pub(super) fn highest_member<'a>(
-    flattened: &[(u32, &'a Member)],
-    repeats: &Repeats,
-    paints: impl Fn(&Member) -> bool,
-) -> Option<HighestMember<'a>> {
-    flattened
-        .iter()
-        .filter_map(|&(y_offset, member)| {
-            let top = match member.role {
-                MemberRole::Floor if paints(member) => 0,
-                MemberRole::RawBlock if is_imported(member) => top_row(member, &["at"])?,
-                MemberRole::RawFill if is_imported(member) => top_row(member, &["from", "to"])?,
-                _ => return None,
-            };
-            let repeat = repeats
-                .get(&member.span.start)
-                .copied()
-                .unwrap_or(Repeat::ONCE);
-            // A row and its copies' reach can pass `u64`.
-            let rows = u128::from(top) + u128::from(repeat.reach().1) + u128::from(y_offset) + 1;
-            Some(HighestMember {
-                member,
-                y_offset,
-                rows,
-                repeat,
-            })
-        })
-        .reduce(|highest, next| {
-            if next.rows > highest.rows {
-                next
-            } else {
-                highest
-            }
-        })
-}
-
-/// The highest `y` of the cells `member` writes at `keys`, or `None` when one does not read.
-fn top_row(member: &Member, keys: &[&str]) -> Option<u64> {
-    keys.iter()
-        .map(|key| match member.arguments.get(*key)?.value.kind {
-            ValueKind::Coord { y, .. } => Some(y),
-            _ => None,
-        })
-        .collect::<Option<Vec<u64>>>()?
-        .into_iter()
-        .max()
 }

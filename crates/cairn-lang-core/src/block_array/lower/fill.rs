@@ -17,6 +17,7 @@ use crate::block_array::{BlockState, PaletteIndex};
 use super::canvas::{Canvas, MemberCanvas, ScopePalette};
 use super::cell_box::{CellBox, Shape, written_cells};
 use super::members::{StructCtx, palette_index_for};
+use super::rows::Raising;
 use super::waterlogged::WATERLOGGED;
 
 /// The note on a fill refused for its `fluid=`, naming the one fluid there is.
@@ -64,11 +65,17 @@ pub(super) fn pour_fluids(
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
+    raising: &mut Raising,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for (index, y_offset, member) in bucket {
-        if let Some(cells) = water_box(member, y_offset, ctx, diagnostics) {
-            pour_water(index, cells, ctx.registry, palette, canvas);
+        if raising.refuses(member, diagnostics) {
+            continue;
+        }
+        let raised = diagnostics.len();
+        match water_box(member, y_offset, ctx, diagnostics) {
+            Some(cells) => pour_water(index, cells, ctx.registry, palette, canvas),
+            None => raising.built_nothing(member, &diagnostics[raised..]),
         }
     }
 }

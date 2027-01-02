@@ -636,9 +636,12 @@ fn above_the_struct(
     }
     // Under a level above the top row, no `y=` brings the fixture down far enough.
     notes.push(if level > top {
-        format!("lower the {noun}'s `level`, or raise the `walls` to reach its row")
+        format!(
+            "lower the {noun}'s `level`, or {} to reach its row",
+            ctx.raise()
+        )
     } else {
-        format!("lower the {noun}, or raise the `walls` to reach its row")
+        format!("lower the {noun}, or {} to reach its row", ctx.raise())
     });
     notes.extend(outside_needs_a_roof(fixture, anchor, ctx));
     diag_invalid_member(member, row_past_the_struct(fixture, row, ctx), notes)

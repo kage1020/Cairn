@@ -45,6 +45,7 @@ mod repeat;
 mod ripple;
 mod roof_fill;
 mod roof_kind;
+mod rows;
 mod sign;
 mod site_floor;
 mod sizing;

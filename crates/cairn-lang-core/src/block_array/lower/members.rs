@@ -40,22 +40,23 @@ pub(super) struct StructCtx<'a> {
     pub(super) overhang: u32,
     pub(super) interior_w: u32,
     pub(super) interior_h: u32,
-    /// Highest wall row; the roof starts above it. A cut checks [`StructCtx::wall_column`] instead.
-    pub(super) wall_top: u32,
-    /// Rows the tallest roof that draws rises above [`Self::wall_top`].
+    /// The row a roof seats on: the walls' highest, or with no walls the columns', `0` with neither.
+    /// A cut checks [`StructCtx::wall_column`] instead.
+    pub(super) seat: u32,
+    /// Rows the tallest roof that draws rises above [`Self::seat`].
     pub(super) rise: u32,
     /// Every row the walls members paint, gaps and all; ports read this same column.
     pub(super) wall_column: WallColumn,
     /// The `(level y, height)` of each `walls` member that paints.
     pub(super) painting_walls: Vec<(u32, u32)>,
-    /// Whether the walls that end at [`Self::wall_top`] carry on up to the roof.
+    /// Whether the walls that end at [`Self::seat`] carry on up to the roof.
     pub(super) walls_rise: bool,
     /// The struct as written, which a member's own line is judged against.
-    pub(super) written: Written,
+    pub(super) written: Written<'a>,
     /// The span start of each member a well-formed actuator patch binds a signal to.
     pub(super) patched: HashSet<usize>,
     /// The copies of each raw member a `raw_repeat` holds.
-    pub(super) repeats: Repeats,
+    pub(super) repeats: &'a Repeats,
     /// Every `door` and `window` of the paint set, with its level's `y` offset, for a `beam` to
     /// rest on.
     pub(super) openings: Vec<(u32, &'a Member)>,
@@ -114,12 +115,25 @@ impl StructCtx<'_> {
         })
     }
 
+    /// What a note tells the author to do for a row above the struct, completing "…, or … to reach
+    /// its rows".
+    pub(super) fn raise(&self) -> &'static str {
+        if self.written.placed_walls.is_empty() {
+            "stand a `column` or a `fill`"
+        } else {
+            "raise the `walls`"
+        }
+    }
+
     /// Which members keep [`Self::dims`] below the written height.
-    pub(super) fn shortfall(&self) -> Shortfall {
+    pub(super) fn shortfall(&self) -> Shortfall<'_> {
         let written = &self.written;
         Shortfall {
-            floor: written.floor_rows == written.height,
-            walls: written.wall_top > self.wall_top,
+            own: written
+                .own
+                .filter(|&(_, rows)| rows == written.height)
+                .map(|(keyword, _)| keyword),
+            walls: !written.placed_walls.is_empty() && written.seat > self.seat,
             roof: written.rise > self.rise,
         }
     }
@@ -161,20 +175,21 @@ pub(super) enum RowFit {
 
 /// Which members keep the struct built below the struct as written.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Shortfall {
-    /// A `floor` that paints nothing would reach the written height by itself.
-    floor: bool,
+pub(super) struct Shortfall<'a> {
+    /// The keyword of a member that builds nothing and would reach the written height by its own
+    /// rows.
+    own: Option<&'a str>,
     /// A `walls` member that would reach higher paints nothing.
     walls: bool,
     /// A `roof` that would rise higher draws nothing.
     roof: bool,
 }
 
-impl Shortfall {
+impl Shortfall<'_> {
     /// The members the missing rows wait on, completing "rows N to M wait on …".
-    pub(super) fn members(self) -> &'static str {
+    pub(super) fn members(self) -> String {
         match self {
-            Self { floor: true, .. } => "a `floor` that paints nothing",
+            Self { own: Some(own), .. } => return format!("a `{own}` that builds nothing"),
             Self {
                 walls: true,
                 roof: true,
@@ -183,15 +198,16 @@ impl Shortfall {
             Self { roof: true, .. } => "a `roof` that draws nothing",
             Self { .. } => "a `walls` member that paints nothing",
         }
+        .to_owned()
     }
 
     /// The note on a member deferred to `rows` the struct as written reaches and the struct built
     /// does not, with `outcome` saying what happens to it then: "the stair is built".
     pub(super) fn note(self, rows: &str, outcome: &str) -> String {
         match self {
-            Self { floor: true, .. } => format!(
-                "a `floor` that would raise the struct to {rows} paints nothing; {outcome} once \
-                 that member's material resolves to a block"
+            Self { own: Some(own), .. } => format!(
+                "a `{own}` that would reach {rows} builds nothing; {outcome} once every slot it \
+                 reads resolves"
             ),
             Self {
                 walls: true,

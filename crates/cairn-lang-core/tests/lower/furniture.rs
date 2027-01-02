@@ -880,46 +880,6 @@ fn a_def_reaching_past_the_footprint_is_refused() {
 }
 
 #[test]
-fn a_def_reaching_above_the_struct_is_refused() {
-    assert_eq!(
-        refused("place use=bookcase at=3,2,2"),
-        [(
-            DiagnosticCode::InvalidMember,
-            "place use=bookcase at=3,2,2".to_owned(),
-            "def `bookcase` placed here reaches row 4, which does not fit in the struct (dims.y=4)"
-                .to_owned(),
-            vec![
-                "the struct's top row is 3".to_owned(),
-                "stand the def lower, or raise the `walls` to reach its rows".to_owned(),
-            ],
-        )],
-    );
-}
-
-#[test]
-fn a_def_above_walls_that_build_nothing_is_deferred() {
-    // `shell` is bound to no block, so the walls paint nothing and the struct is one row tall.
-    let src = format!(
-        "{THEME}struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=shell height=3\n  \
-         place use=table at=3,1,2\n"
-    );
-    assert_eq!(
-        found(&src),
-        [(
-            DiagnosticCode::DeferredMember,
-            "place use=table at=3,1,2".to_owned(),
-            "def `table` placed here reaches row 2, which does not fit in the struct (dims.y=1)"
-                .to_owned(),
-            vec![
-                "a `walls` member that would reach these rows paints nothing; the def is built \
-                 once that member's material resolves to a block"
-                    .to_owned(),
-            ],
-        )],
-    );
-}
-
-#[test]
 fn a_facing_that_is_no_compass_word_is_refused() {
     assert_eq!(
         refused("place use=chair at=3,1,2 facing=up"),
@@ -1109,23 +1069,14 @@ fn a_place_that_takes_a_cell_from_another_of_its_phase_conflicts() {
 }
 
 #[test]
-fn a_tall_def_is_refused_before_its_cells_are_listed() {
+fn a_def_past_the_volume_bound_is_refused_before_its_cells_are_listed() {
     let src = format!(
         "def tall size=1x1:\n  fill mat_slot=post from=0,0,0 to=0,4000000000,0\n\n{}",
         hall_under(THEME, "place use=tall at=2,1,2"),
     );
-    assert_eq!(
-        found(&src),
-        invalid(
-            "place use=tall at=2,1,2",
-            "def `tall` placed here reaches row 4000000001, which does not fit in the struct \
-             (dims.y=4)",
-            &[
-                "the struct's top row is 3",
-                "stand the def lower, or raise the `walls` to reach its rows",
-            ],
-        ),
-    );
+    let out = lowered(&src);
+    let codes: Vec<DiagnosticCode> = out.diagnostics.iter().map(|found| found.code).collect();
+    assert_eq!(codes, [DiagnosticCode::StructureTooLarge]);
 }
 
 #[test]

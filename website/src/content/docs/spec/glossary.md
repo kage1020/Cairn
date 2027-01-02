@@ -252,8 +252,8 @@ implementations and authors SHOULD use these exact spellings. The vocabulary is 
 - **`raw_fill` / `raw_block` / `raw_repeat`.** Escape-hatch primitives that name a block id
   directly, skipping slot and theme; a `raw_repeat` writes the `raw_block` and `raw_fill` lines
   under it again at a fixed step. Faithful transliteration writes them, and its instances carry
-  `origin=imported` so they are not treated as first-class design DSL: an imported raw member sizes
-  the volume and takes the connection states it leaves out from its neighbours. See [Materials and
+  `origin=imported` so they are not treated as first-class design DSL: an imported raw member takes
+  the connection states it leaves out from its neighbours. See [Materials and
   Themes §7.4](/spec/materials-themes/#74-raw-blocks).
 - **Region.** Cells a voxel diff finds missing, extra, replaced or in another state, of one block
   and standing together, reported with the member that likely caused them and, when building with

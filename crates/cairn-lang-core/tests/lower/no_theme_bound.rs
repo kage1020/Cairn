@@ -295,7 +295,7 @@ fn a_member_on_the_row_of_a_floor_that_paints_nothing_waits_on_that_floor() {
                walls mat_slot=w height=2\n  \
                level y=4\n    \
                floor mat_slot=f\n    \
-               raw_block at=2,0,2 mat=minecraft:stone\n";
+               pressure_plate at=inside.front offset=2 y=0 mat_slot=p\n";
     let out = lowered(src);
     assert_eq!(
         findings(src, &out),
@@ -303,16 +303,16 @@ fn a_member_on_the_row_of_a_floor_that_paints_nothing_waits_on_that_floor() {
             (DiagnosticCode::NoThemeBound, src.trim_end(), S_HAS_NO_THEME),
             (
                 DiagnosticCode::DeferredMember,
-                "raw_block at=2,0,2 mat=minecraft:stone",
-                "raw_block `at=2,0,2` under `level y=4` (row 4) does not fit in the struct (dims.y=1)",
+                "pressure_plate at=inside.front offset=2 y=0 mat_slot=p",
+                "pressure_plate y=0 under `level y=4` (row 4) does not fit in the struct (dims.y=1)",
             ),
         ],
     );
     assert_eq!(
         notes(&out.diagnostics[1]),
         [
-            "a `floor` that would raise the struct to this row paints nothing; the block is placed \
-          once that member's material resolves to a block"
+            "a `floor` that would reach this row builds nothing; the plate fits once every slot it \
+             reads resolves"
         ],
     );
 }

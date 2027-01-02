@@ -12,6 +12,7 @@ pub(super) use crate::block_array::geometry::Cell;
 
 use super::members::{RowFit, StructCtx};
 use super::repeat::Repeat;
+use super::written::height_value;
 
 /// A corner as its line writes it, measured from the footprint's low corner.
 type Corner = (u64, u64, u64);
@@ -33,6 +34,11 @@ pub(super) enum Shape {
 }
 
 impl Shape {
+    /// The shape of a `column` line, or `None` for one with no readable `height=`.
+    pub(super) fn column(member: &Member) -> Option<Self> {
+        height_value(member).map(|height| Self::Column { height })
+    }
+
     fn keys(self) -> &'static [&'static str] {
         match self {
             Self::Box | Self::Arch => &["from", "to"],
@@ -74,31 +80,6 @@ impl Shape {
         }
     }
 
-    /// What a deferral note says happens once the member it waits on builds.
-    fn built(self) -> &'static str {
-        match self {
-            Self::Box => "the box is filled",
-            Self::Arch => "the arch is cut",
-            Self::Cell => "the block is placed",
-            Self::Column { .. } => "the column is stood",
-        }
-    }
-
-    fn rows(self) -> &'static str {
-        match self {
-            Self::Box | Self::Arch | Self::Column { .. } => "these rows",
-            Self::Cell => "this row",
-        }
-    }
-
-    fn lowered(self) -> &'static str {
-        match self {
-            Self::Box | Self::Arch => "box",
-            Self::Cell => "`at=`",
-            Self::Column { .. } => "`at=` or `height=`",
-        }
-    }
-
     /// Whose components a bounds note names.
     fn bounded(self) -> &'static str {
         match self {
@@ -131,8 +112,9 @@ impl Named {
             u32::try_from(v + i64::from(ctx.overhang))
                 .expect("a cell that takes no deferral lies inside the block array")
         };
-        let y = u32::try_from(y).expect("a row that takes no deferral lies inside the block array");
-        Ok((across(x), y, across(z)))
+        // Only a member whose slot does not resolve, so that none is placed, names a row past the
+        // block array.
+        Ok((across(x), u32::try_from(y).unwrap_or(u32::MAX), across(z)))
     }
 }
 
@@ -209,11 +191,10 @@ pub(super) fn repeated_cells(
     repeat: Repeat,
     ctx: &StructCtx<'_>,
 ) -> Result<CellBox, Box<Diagnostic>> {
-    let Judged { corners, waits } = judged(member, shape, y_offset, repeat, ctx)?;
-    if let Some(deferral) = waits {
-        return Err(deferral);
+    let corners = corners_in(member, shape, repeat, ctx)?;
+    if shape == Shape::Arch {
+        reaches(member, &corners, y_offset, repeat, ctx)?;
     }
-    // The footprint and row checks bound every component to the array.
     let cell = |(x, y, z): Corner| {
         let grid = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
         (
@@ -241,32 +222,45 @@ pub(super) fn named_cell(
     y_offset: u32,
     ctx: &StructCtx<'_>,
 ) -> Result<Named, Box<Diagnostic>> {
-    let Judged { corners, waits } = judged(member, Shape::Cell, y_offset, Repeat::ONCE, ctx)?;
+    let corners = corners_in(member, Shape::Cell, Repeat::ONCE, ctx)?;
     let (_, (x, y, z)) = corners[0];
     let across = |v: u64| i64::try_from(v).expect("the footprint check bounds the cell to it");
     Ok(Named {
         local: (across(x), y.saturating_add(u64::from(y_offset)), across(z)),
-        waits,
+        waits: None,
     })
 }
 
-/// A line the struct as written holds.
-struct Judged {
-    /// Each corner it writes, with its key.
-    corners: Vec<(&'static str, Corner)>,
-    /// The deferral its rows take while the struct as built does not hold them.
-    waits: Option<Box<Diagnostic>>,
-}
-
-/// `member`'s line judged against the struct as written, or the refusal of a line that struct
-/// does not hold.
-fn judged(
+/// The highest row the first copy of `member`'s triples names, or `None` for a line that does not
+/// name every copy inside the `footprint`.
+pub(super) fn named_top(
     member: &Member,
     shape: Shape,
-    y_offset: u32,
+    repeat: Repeat,
+    (width, depth): (u32, u32),
+) -> Option<u64> {
+    let mut top = 0;
+    for key in shape.keys() {
+        let ValueKind::Coord { x, y, z } = member.arguments.get(*key)?.value.kind else {
+            return None;
+        };
+        let far = last_copy((x, y, z), repeat);
+        if far.0 >= u64::from(width) || far.2 >= u64::from(depth) {
+            return None;
+        }
+        top = top.max(y);
+    }
+    Some(top.saturating_add(u64::from(shape.rise())))
+}
+
+/// Each corner `member`'s line writes, with its key, or the refusal of a line with a copy outside
+/// the footprint.
+fn corners_in(
+    member: &Member,
+    shape: Shape,
     repeat: Repeat,
     ctx: &StructCtx<'_>,
-) -> Result<Judged, Box<Diagnostic>> {
+) -> Result<Vec<(&'static str, Corner)>, Box<Diagnostic>> {
     let mut corners = Vec::with_capacity(2);
     for &key in shape.keys() {
         corners.push((key, corner(member, shape, key)?));
@@ -280,24 +274,35 @@ fn judged(
             )));
         }
     }
+    Ok(corners)
+}
+
+/// The finding on an `arch` between `corners` whose top row the body does not reach as built: a
+/// refusal above every row the struct as written reaches, and a deferral below one.
+fn reaches(
+    member: &Member,
+    corners: &[(&'static str, Corner)],
+    y_offset: u32,
+    repeat: Repeat,
+    ctx: &StructCtx<'_>,
+) -> Result<(), Box<Diagnostic>> {
     // `max_by_key` keeps the last of a tie, so a flat box names its `to=`.
     let (key, highest) = corners
         .iter()
         .copied()
         .max_by_key(|(_, at)| at.1)
-        .expect("a shape names at least one corner");
-    let top = Top::of(key, highest, repeat, y_offset, shape.rise());
-    let waits = match ctx.row_fit(top.row, shape.rows(), shape.built()) {
-        RowFit::Fits => None,
-        RowFit::Above => return Err(Box::new(above_the_struct(member, shape, top, ctx))),
+        .expect("an arch names two corners");
+    let top = Top::of(key, highest, repeat, y_offset);
+    match ctx.row_fit(top.row, "these rows", "the arch is cut") {
+        RowFit::Fits => Ok(()),
+        RowFit::Above => Err(Box::new(above_the_struct(member, top, ctx))),
         // The repair is on another member, so the line only defers.
-        RowFit::Waits(note) => Some(Box::new(diag_deferred_member_noted(
+        RowFit::Waits(note) => Err(Box::new(diag_deferred_member_noted(
             member,
             &past_the_struct(member, top, ctx),
             &note,
         ))),
-    };
-    Ok(Judged { corners, waits })
+    }
 }
 
 /// Where the last of `repeat`'s copies puts the corner written `at`.
@@ -388,53 +393,28 @@ struct Top {
     repeat: Repeat,
     /// The `level y=` the line is written under.
     level: u32,
-    /// The rows the shape rises above the corner.
-    rise: u32,
     row: u64,
 }
 
 impl Top {
-    fn of(key: &'static str, corner: Corner, repeat: Repeat, level: u32, rise: u32) -> Self {
-        let row = last_copy(corner, repeat)
-            .1
-            .saturating_add(u64::from(level))
-            .saturating_add(u64::from(rise));
+    fn of(key: &'static str, corner: Corner, repeat: Repeat, level: u32) -> Self {
         Self {
             key,
             corner,
             repeat,
             level,
-            rise,
-            row,
+            row: last_copy(corner, repeat).1.saturating_add(u64::from(level)),
         }
     }
 
-    /// The corner as a message names it, with the column's height and the struct row it reaches
-    /// when either moves that row off the corner's.
+    /// The corner as a message names it, with the struct row it reaches when its `level` moves that
+    /// row off the corner's.
     fn named(self) -> String {
-        let height = if self.rise == 0 {
-            String::new()
-        } else {
-            format!(" with `height={}`", self.rise.saturating_add(1))
+        let under = match self.level {
+            0 => String::new(),
+            level => format!(" under `level y={level}` (row {})", self.row),
         };
-        let under = if self.level == 0 {
-            String::new()
-        } else {
-            format!(" under `level y={}`", self.level)
-        };
-        let row = if self.rise > 0 {
-            format!(" (its top in row {})", self.row)
-        } else if self.level > 0 {
-            format!(" (row {})", self.row)
-        } else {
-            String::new()
-        };
-        corner_named(
-            self.key,
-            self.corner,
-            self.repeat,
-            &format!("{height}{under}{row}"),
-        )
+        corner_named(self.key, self.corner, self.repeat, &under)
     }
 }
 
@@ -448,12 +428,12 @@ fn past_the_struct(member: &Member, top: Top, ctx: &StructCtx<'_>) -> String {
     )
 }
 
-/// The refusal of a line reaching above every row the struct as written reaches.
-fn above_the_struct(member: &Member, shape: Shape, top: Top, ctx: &StructCtx<'_>) -> Diagnostic {
+/// The refusal of an `arch` reaching above every row the struct as written reaches.
+fn above_the_struct(member: &Member, top: Top, ctx: &StructCtx<'_>) -> Diagnostic {
     let keyword = member.role.keyword();
     let struct_top = ctx.written.height.saturating_sub(1);
     let level = top.level;
-    let runs_to = |highest: u32| format!("{} `y` runs from 0 to {highest}", shape.bounded());
+    let runs_to = |highest: u32| format!("{} `y` runs from 0 to {highest}", Shape::Arch.bounded());
     let mut notes = vec![if level == 0 {
         format!("{}, the struct's top row", runs_to(struct_top))
     } else if let Some(highest) = struct_top.checked_sub(level) {
@@ -474,18 +454,15 @@ fn above_the_struct(member: &Member, shape: Shape, top: Top, ctx: &StructCtx<'_>
         };
         notes.push(format!("{rows} on {}", ctx.shortfall().members()));
     }
-    let lower = if level > struct_top {
-        "`level`"
-    } else {
-        shape.lowered()
-    };
+    let lower = if level > struct_top { "`level`" } else { "box" };
     let copies = if top.repeat.repeats() {
         format!(" or its {}", top.repeat.keys())
     } else {
         String::new()
     };
     notes.push(format!(
-        "lower the {keyword}'s {lower}{copies}, or raise the `walls` to reach its rows"
+        "lower the {keyword}'s {lower}{copies}, or {} to reach its rows",
+        ctx.raise(),
     ));
     diag_invalid_member(member, past_the_struct(member, top, ctx), notes)
 }
