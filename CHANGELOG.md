@@ -2,6 +2,341 @@
 
 ## [Unreleased]
 
+## 2027.1.0 — 2027-01-02
+
+### Added
+- *(lsp)* report synthesis findings, from the build cairn check runs
+- *(core)* carry walls up to the roof with `to_roof=true`
+- *(formats)* [**breaking**] read a Java property a lift leaves out at its block's default state
+- *(core)* try the member nearest a region that builds its block in the suggested patch
+- *(lsp)* hover the keywords and keys of an edit line and a slot row's member form
+
+### Build
+- point the workspace homepage at the documentation site
+- *(deps)* bump @astrojs/astro2tsx to 0.1.6 in the website lockfile
+- *(deps)* bump @astrojs/astro2tsx to 0.1.6 in the website lockfile
+
+### Changed
+- *(core)* drop a bound the roof generators already hold
+- *(core)* list the refused pairs as state literals
+- *(core)* decide which ids are air in one place
+- name the keywords that open other body lines as the spec does
+- *(core)* gather a site's declared place rows in their own function
+- *(redstone)* walk an actuator's surroundings with vectors
+
+### Fixed
+- *(formats,cli)* note a litematic too large to read back, and escape names in refusals
+- *(redstone)* [**breaking**] refuse a Java actuator any outside block powers through the cell above it
+- *(cli)* [**breaking**] offer a world whose name is not UTF-8 as its folder
+- *(core)* say which edition refuses an id, and let the unpinned gates take Bedrock's
+- *(formats)* [**breaking**] read each state of a Bedrock literal on its own
+- *(cli)* name the world's target in the fix of a refused schematic
+- *(cli)* escape every path an install prints, and offer a rename for one no argument spells
+- *(cli)* quote the paths of a refused --lock and --out as the shell reads them
+- *(cli)* offer a lock no other source shares where a name is too long
+- *(cli)* offer --out only a .crn path that is not the imported file
+- *(cli)* place a pre-release a lock records at its release
+- *(formats)* give one import warning for the states one reason leaves unspelled
+- *(core)* refuse a string too long for NBT where a pinned build lowers it
+- *(cli)* give cairn install refusals a fix that fits the file
+- *(cli)* escape the text cairn install reads from a world
+- *(cli)* quote the path in every command a note offers
+- *(cli)* name a path too long for the file system as that, and import a source that compiles
+- *(cli)* refuse a lock path no file can be written at, and say so in cairn info
+- *(cli)* compare a lock's mc_version with the target's as versions
+- *(core)* read every lock value as its YAML tag types it
+- *(core)* escape every source string a finding quotes
+- *(cli)* name W_ENTITY_CLIPPING among the checks cairn check --target adds
+- *(core,formats)* [**breaking**] answer a shared Bedrock spelling only when every form is shared
+- count a structure void as no block in import and build
+- *(formats)* read the Java answer back and keep the line's pairs out of a preferred fix
+- *(cli)* offer no `--world` on Windows that PowerShell or cmd would expand, and quote every install path as code
+- *(core)* escape the place references, member ids and selector strings a finding quotes
+- *(cli)* refuse a lock whose directory cannot be resolved, as an artifact's is
+- *(core)* leave the cells of a walkway's box its strip does not lay as structure voids
+- *(core)* [**breaking**] suggest a slot row's token only when the registry packs name it
+- *(formats)* answer E_UNKNOWN_ID with the spelling the Bedrock state map pairs
+- *(cli)* offer a `--world` the shell reads back as the folder it names
+- *(core)* name a refused lock value by its field and position, in the spec's words
+- *(core)* [**breaking**] escape what a message quotes, and refuse a format character in an id
+- *(formats)* [**breaking**] name a body's cells as an at= writes them in writer and circuit errors
+- *(cli)* take a lock directory that runs through a file as absent on every host
+- *(cli)* refuse an install entry the checks cannot remove, and share the folder lookup
+- *(cli)* suggest and find a docs title without its backticks, numbered or not
+- *(core)* refuse a cairn_version with trailing whitespace and name the hash digit found
+- *(cli)* say the version the lock records wherever an unverified lock is read
+- *(formats)* refuse the entities the Bedrock pack lacks, and pin the guard a spawn is sent to
+- *(core)* skip a strip whose site has an erroring row, and pin the strip checks
+- *(formats)* offer a resave only where the file reads back at a target the floors admit
+- *(core)* give no move-it-up note to a reference closing a cycle
+- *(core)* list E_VERSION_CAP's supported targets right after the noun
+- *(cli)* report an unmakeable first entry through errln!
+- *(cli)* exempt only a stdout that fails after the files are in place
+- *(core)* [**breaking**] compare output names as hosts do, and cut long import names
+- *(lsp)* report what cairn check reports for a source every edition refuses
+- *(cli)* refuse a world folder the install may not write in the checks, dry run included
+- *(cli)* word lock refusals, help and docs suggestions for the reader, not the code
+- *(core)* note a later place row only when one declares the id
+- *(core)* refuse an upper-case lock hash and an mc_version outside printable ASCII
+- *(cli)* offer diff-blocks fixes it takes and note blocks the stamp cannot spell
+- *(cli)* word W_PREVIOUSLY_VERIFIED_TARGET for an unverified lock as its info row
+- *(core)* word E_VERSION_CAP's target list by the floors the build is held to
+- *(core)* judge a walkway strip by the constraint checks against its site
+- *(formats)* leave an import's air-only bodies out and cut its body names to fit a file name
+- *(core)* refuse a connect that names one port at both ends
+- *(cli)* give every palette entry its own glyph in cairn lower's ASCII view
+- *(cli)* report an unshipped --target ahead of a lost scope
+- *(cli)* keep the exit code when a stream's reader goes or a write fails
+- *(formats)* name only Bedrock targets whose state map has a form for an unknown block
+- *(core)* offer the other edition in E_VERSION_CAP only where it has a target
+- *(core)* compare artifact names as hosts do, and refuse names too long to write
+- *(core)* give each W_DEFERRED_MEMBER a note of its own case
+- *(core)* raise no wall under a roof whose material the target refuses
+- *(core)* offer a raw member the ID the target writes a token's block under
+- *(core,formats)* read what a block covers and holds from the game's shapes
+- *(redstone)* [**breaking**] hold a counter's feedback in its tile, so it steps after one stage off
+- *(core,formats)* [**breaking**] write @stone_stairs and @snow on Bedrock as Java's blocks of those names
+- *(core)* import a raw block whose connection states its file leaves out
+- *(lsp)* read a fix's literal as the replacement would be read
+- *(lsp)* offer a retired id's one block without preferring it
+- *(formats)* offer a resave only at a target the source's floors admit
+- *(core)* refuse an overlong trade string on its line, and with no target
+- *(formats)* offer a Bedrock resave unless its whole palette was first saved at the stamp
+- *(core)* judge no strip of a site with a place row that resolved to nothing
+- *(core)* refuse a lock's def or theme named true or false
+- *(core)* refuse a lock's tag written whole or under a %TAG prefix
+- *(formats)* list a refused value's alternatives in Java's order in the portability report
+- *(core)* offer an edition scope only where it would hold a build
+- *(core)* report a target without the default sign at a hologram built as one
+- *(core)* say what a refused door would be to the connect end naming it
+- *(core)* end a refused compound at its closing brace, and quote as the rest of the line does behind it
+- *(core)* tell a line indented under no body to dedent with the lines under it
+- *(core)* write a default that differs between an edition's targets
+- *(lsp)* [**breaking**] drop the state pairs a quick-fix's block does not take
+- *(core)* [**breaking**] answer block ids only older releases used with the blocks they named
+- *(core)* route a walkway round the eaves of a placement it does not join
+- *(core)* refuse an entity or item id no edition can have
+- *(formats)* [**breaking**] offer an import's resave only for a file not saved at its stamp
+- *(formats)* refuse a pack version label no `--target` can name
+- *(core)* word a finding's fix for the stamp cairn diff-blocks builds at
+- *(formats)* refuse constraint catalog entities no game id or box shape fits
+- *(core)* refuse a lock's def, theme, path_material or mc_version no compile writes
+- *(core)* report an unknown theme= beside an unknown use= on one place row
+- *(core)* name the character an @requires version component may not hold
+- *(core)* offer an unorderable part floor its fix on its own requires line
+- *(core)* let a redstone dust join diagonally past a block that conducts no power
+- *(core)* pour water into cave air and void air
+- *(core)* name a hologram in the findings on where it stands
+- *(core)* note a connect end on the refused door it names
+- *(core)* end a value the lexer refused at an unclosed brace before the line's comment
+- *(core)* say why a line indented under one that opens no body is refused
+- *(core)* suggest an attribute for a value in a selector's brackets
+- *(core)* say a truth row's one-bit pattern is 1 bit wide
+- *(core)* say a display without mat_slot= shows nothing
+- *(redstone)* [**breaking**] read dust, torches and pistons as the game powers them
+- *(core)* attribute each placed def cell to one line and pin every W_EDIT_RIPPLE branch
+- *(core,formats,lsp)* keep the round trip strict and spell out what overrides are for
+- *(core,formats)* answer a target's own state by whether it says which block
+- *(core)* count the cells a placed def's line builds in a body as that line's in W_EDIT_RIPPLE
+- *(core,formats,lsp)* write a catalog token's block the target predates through the state map
+- *(core,formats)* [**breaking**] answer a Bedrock variant state on a raw block with the token that writes it
+- *(core,formats)* [**breaking**] answer a block Bedrock writes alongside others with its catalog token, not a nearest block
+- *(core)* read a block by where it came from when checking its derived states
+- *(formats)* say an unspelled joining block builds its derived connections
+- *(core)* dry Bedrock blocks and connect walkways built waterlogged by default
+- *(core)* judge a slot target by every line that reads it
+- *(core)* read cave and void air as nothing over a dust's diagonal
+- *(core)* refuse the circuit line of a struct lowering skips
+- *(core)* prefer a shared slot only between equally near ones
+- *(core)* ask a display's cell before its sibling-only slot
+- *(core)* [**breaking**] judge a whole painting before its first cell's deferral
+- *(core)* name only a floor the target is below when no target meets every floor
+- *(core)* leave a nested level holding logic or asserts alone and drop the empty-body claim
+- *(core)* name a non-opening port member at any level depth and word ports as doors or windows
+- *(core)* correct the connect place-id docs and pin later-row endpoints
+- *(formats)* share the lock's version label rule with the pack loader and quote the code point
+- *(core)* read a lock number as its YAML tag types it, and pin the strict schema
+- *(core)* [**breaking**] name a circuit the structure refuses by its at= cell, and leave outside-grid refusals in array coordinates
+- *(core)* [**breaking**] mark the selector field a breaking change and test quoting where it is raised
+- *(core)* word a palette refusal and intern's panic for a state held past the last slot
+- *(core)* read a beam's pillar and a derived state as the canonical token's own block
+- *(formats)* compare a Bedrock block written under another id as an import spells it
+- *(core)* leave a chunk of air alone out of an import's site
+- *(core)* keep dry a block the game builds waterlogged by default
+- *(core)* offer a member form only for a slot a hologram reads
+- *(core)* refuse a circuit line's own region= or void= as E_INVALID_MEMBER in every scope
+- *(core)* suggest a slot every edition's variant declares when unpinned
+- *(core)* refuse a painting its own line puts outside the struct
+- *(core)* report a member a sibling-variant slot leaves unbuilt
+- *(core)* report an empty level nested in a level at its own line
+- *(core)* name the floor no target meets when E_VERSION_CAP finds no valid target
+- *(core)* point a connect naming a later place row at that row
+- *(core)* take only doors and windows as a connect's port candidates
+- *(core)* quote a theme selector with every attribute its row writes
+- *(core)* look a state up only among the slots a palette index names
+- *(formats)* give every voxel-diff caller Java default states and check row defaults
+- *(core)* offer dropping a library slot's row only when no line of the file reads it
+- *(core)* find a region's nearest builder only when the patch reaches it
+- *(core)* name the library def on every finding about its slot's binding
+- *(core)* raise E_SELF_CONNECT only on an opening, and name unambiguous ports
+- *(core)* leave a door its own phase split to that phase's finding
+- *(redstone)* report a cycle once on its first line, cap its path, and build the reader graph once
+- *(core)* [**breaking**] weigh the other edition against the floors its own build is held to
+- *(core)* say what to write only for the exact shape each refusal names
+- *(core)* decide the lines a guard refuses in one walk that check and lower share
+- *(core)* name the thin size and its growth for a def by a wall of no interior
+- *(core)* keep the softened slot finding whatever the place order
+- *(core)* name the roof whose rise W_STRUCTURE_TOO_LARGE counts
+- *(core)* keep each deferral note true and report a slot every variant refuses
+- *(tree-sitter,core)* pair raw-value quotes as the parser does
+- *(formats)* check a grid against its dims before placing its item frames
+- *(lsp,vscode)* complete and highlight logic, assert and requires lines
+- *(redstone)* name a cycle's loop and a missing operand, and offer no rename that closes a loop
+- *(core)* refuse a Bedrock spawn of a display entity
+- *(core)* say what the furniture library answers in a site row and a library slot refusal
+- *(core)* refuse an unusable circuit `void=` in one wording, with the layers to write
+- *(core)* name W_EDIT_RIPPLE's cell as an at= writes it
+- *(core)* read only the first repeated header, and weigh a listed version once
+- *(core)* report a later phase's member that leaves half a door
+- *(core)* read chained brackets on a member line as one selector and refuse an indented edit line
+- *(core)* correct where edit findings point and what E_EDIT_UNMATCHED says
+- *(core)* name a def's wall columns in order and in the singular when it does not fit
+- *(core)* say what to write for a negative value, a keyless triple and a stray block id
+- *(core)* name every theme variant in an unpinned slot finding's fix, and say what a bare slot value meant
+- *(core)* add no note to E_PARSE for an @cairn value that is no version
+- *(core)* drop E_UNKNOWN_ID's unreachable target advice and suggest past a namespace slip
+- *(core,tree-sitter)* agree on size extents, boolean block id halves and quoted tabs
+- *(core)* name what sets each axis of an extent W_STRUCTURE_TOO_LARGE refuses
+- *(core)* end the plural W_ENTITY_CLIPPING primary as a sentence
+- *(website)* label the 404 page at a missing .md or .txt path as HTML
+- *(website)* serve the Markdown and text files as UTF-8
+- *(formats)* keep a lantern under a cactus or a honey block unwarned
+- *(redstone)* hold every latch and counter while a circuit comes to rest
+- *(redstone)* refuse power through a block the target cannot answer for
+- *(formats)* bound the voxels a litematic's regions hold together
+- *(core)* write a shared family's moved default, and only where every target takes it
+- *(redstone)* raise a comparator's rear need past the strengths its net does not lay at
+- *(formats)* check a catalog's namespace after its schema version
+- *(redstone)* point a dust only where it points whichever way an unsettled block conducts
+- *(vscode)* highlight a snapshot or pre-release floor as one label
+- *(website)* find the line a `}` closes instead of outdenting from the one above
+- *(redstone)* buffer a comparator's rear input for the net it drives
+- *(formats)* answer a Bedrock literal with the Java blocks its states pick
+- *(formats)* list a Bedrock property's values in Java's order
+- *(website)* indent the playground's next line inside the body a line opens
+- *(vscode)* highlight the floor after @requires as on a requires line
+- *(tree-sitter)* highlight both sides of a truth row alike
+- *(redstone)* name the floor-row blocks that leave a riser no turn, and pin each block that powers the one under it
+- *(formats)* count a model box closed across both horizontal axes as covering a wall
+- *(formats)* say what a block entity's id holds when the file stores none
+- *(formats)* narrow a shared block version's targets by what they declare first
+- *(redstone)* [**breaking**] refuse an actuator a block outside the circuit powers
+- *(redstone)* keep dust from under the circuit block a floor-row block powers whole
+- *(formats)* count only a model's top and bottom faces as covering a wall's post or side
+- *(formats)* read a block entity with no id as the block at its cell
+- *(formats)* stamp a shared Bedrock block version with a target that declares every block
+- *(formats)* say a display's translation is along its own axes, and pin its facing
+- *(redstone)* count only dust in a refusal and lay no buffer on a repeater's rear
+- *(formats)* keep a built block's connection states when diff-blocks reads it by id alone
+- *(redstone)* refuse a riser's floor block and what stands beside it in one finding
+- *(eval)* read a block as closed only where a closing fence ends it
+- *(formats)* count the names Regions holds and refuse a block entity field stored twice
+- *(redstone)* name only the floor block for an observer at y=1 over air
+- *(formats)* take two listed entries whose names fold alike as a link
+- *(formats)* stand a Java block or item display's drawing on the middle of its cell's floor
+- *(redstone)* refuse an actuator over a floor block its riser would drive too
+- *(redstone)* run a source group's way back through a repeater it does not power
+- *(eval)* read an attempt's program as CommonMark reads a fenced code block
+- *(formats)* refuse a Bedrock state mixing two blocks' properties at its line
+- *(formats)* import a Bedrock wall with no canonical state by its id alone
+- *(formats)* refuse an entry stored twice in .litematic and .mcstructure files
+- *(formats)* refuse a version label outside printable ASCII when loading a pack
+- *(redstone)* name only what an observer's line gets wrong in its fix
+- *(formats)* tell a path that names the source by its canonical caseless match
+- *(formats)* read a state a Bedrock family leaves open at each value it holds
+- *(formats)* name the undeclared Java block a Bedrock entry is a state of
+- *(formats)* [**breaking**] say why an import writes a Bedrock block by its id alone
+- *(formats)* read a Bedrock id as the state its family pins in the face and support checks
+- *(redstone)* give place-and-route refusals only fixes that can work
+- *(formats)* name the Bedrock id that writes a state another id has no form for, and no version that refuses it too
+- *(formats)* read an unnamespaced block id in minecraft and refuse a second block entity at one voxel
+- *(formats)* refuse a constraint catalog that adds a key for its newer schema
+- *(formats)* refuse an unknown painting in the name of the edition info was asked about
+- *(formats)* answer no written id for a token whose state the version refuses
+- *(formats)* refuse a pack file a link leads out of the pack directory
+- *(lsp)* say where a token builds and under which id
+- *(formats)* [**breaking**] name the grid and a fix where an item frame hangs outside it
+- *(formats)* refuse a key or path a registry pack's schema does not allow
+- *(formats)* fold the litematic index refusal into the reader-refusal fragment
+- *(formats)* give an outside-the-grid refusal its fix after ". Fix: "
+- *(formats)* name the valid indices when a litematic region's index leaves its palette
+- *(formats)* name the cells a grid holds when refusing a block entity outside it
+- *(formats)* import the shared namespaced helper in the defaults component
+- *(formats)* give only a `.schem` of Version 1 the DataVersion reason
+- *(formats)* spell a float state in decimal and name one SNBT cannot spell
+- *(formats)* say why a reader refuses a newer version or an index off the palette
+- *(formats)* leave a frame on a grid its dims disagree with where it is
+- *(lsp)* offer under a body line only the members that stand there
+- *(lsp)* weigh logic synthesis errors before a hover shows a resolved_state
+- *(lsp)* say an entity's line has no cell instead of listing empty structures
+- *(lsp)* stop queued work at exit, key the hover cache on the text
+- *(lsp)* hover shows what a body place builds, answered off the dispatch thread
+- *(redstone)* fill the circuit's top layer under an empty floor-row cell
+- *(redstone)* drive a framed door from under the door
+- *(redstone)* let a wire leave a counter from its feedback row
+- *(redstone)* note a pressure_plate member in a riser's way by its keyword, at its own line
+- *(tree-sitter)* keep every word a truth table refuses inside the table
+- *(tree-sitter)* keep a broken line's error to its line under the 0.27.3 runtime
+- *(tree-sitter)* keep every broken line of a truth table to itself
+- *(tree-sitter)* tell a comment line's start from its end after a lone \r
+- *(tree-sitter)* keep a comment ending a file after a directive or an edit line
+- *(tree-sitter)* keep an unfinished truth table's error to its line
+- *(tree-sitter)* cross a blank or comment line to the next declaration in a reparse
+- *(tree-sitter)* end a broken line's error at its break only inside a body
+- *(tree-sitter)* keep a refused body line's error on that line
+
+### Other
+- Answer a slot value and a slot row's block id with what the packs read them as
+- Compare a built block an import writes by its id alone by that id, and name it
+- Pair an air-only structure, report air-only bodies in the spec's order, and spell minecraft:air
+- Read the new conflict wording in the unshipped-target test
+- Say "writes" for a target that can build an id, and pin the until side
+- Pin the ASCII glyphs at each width, and the 93-block boundary
+- Say a conflict precedes an unshipped target, and pin both orders
+- Hold Unplaced's chunk names in boxed slices
+- Keep an import's site at its file's corner and leave out the voids of chunks it drops
+- Pass the body's context to its target findings
+- Name ripple cells by the footprint and keep each body's lowering in one map
+- Decide a usable void= in one place, and offer the layers a counter needs
+- Format the duplicate-header test
+- Pin an empty first header, place the dedup rule after the table, and name what a repeat skips
+- Name the member line the edit-as-a-name test reads
+- Refuse an edit opening a theme row and explain a value in a selector
+- Expect the ripple note's wording from canary in the ring test
+- Prefer the written namespace on a tie and refuse a namespace with no path
+- Hold the retired spellings in a compiled table
+- Refuse a pair outside every block written under the id before a shared one
+- Leave the documentation fixes to their own branch
+- Offer a deeper void and in-level fixes where they can work
+- Refuse a pair outside a block's states as one wherever it stands
+- Share one namespaced helper, read an empty namespace as Java does, and pin the refusal paths
+- Pin the void refusal through check_source
+- Keep resolve's error section to one line
+
+### Performance
+- *(core)* drop repeated @intended_targets versions in linear time
+- *(core)* parse an edit address in time linear in its steps
+- *(core)* lay a detour's search states in tiles as the search reaches them
+- *(core)* derive connection states through one entry and pin its untested paths
+- *(core)* route a walkway's detour over arrays laid on its search rectangle
+- *(core)* settle connection states a layer at a time and derive each state once
+- *(formats)* [**breaking**] read every edition's circuits through a type only an unpinned build gives
+- *(formats)* [**breaking**] lay each edition's circuit once in an unpinned check
+- *(lsp)* run the commands on a thread of their own
+- *(redstone)* look up the member behind a base-plane block only where it powers
+- *(redstone)* make the circuit simulator event-driven
+- *(tree-sitter)* parse a long row in time linear in its length
+
 ## 2026.12.0 — 2026-12-02
 
 ### Breaking changes
