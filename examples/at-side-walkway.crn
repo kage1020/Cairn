@@ -12,13 +12,13 @@
 
 def west_wall size=7x1:
   floor id=footing mat_slot=floor
-  walls id=walls class=outer mat_slot=wall height=3 to_roof=true
+  walls id=walls class=outer mat_slot=wall height=3
   door  id=east_corner side=front at=right
   roof  id=coping kind=gable mat_slot=roof overhang=1
 
 def east_wall size=7x1:
   floor id=footing mat_slot=floor
-  walls id=walls class=outer mat_slot=wall height=3 to_roof=true
+  walls id=walls class=outer mat_slot=wall height=3
   door  id=west_corner side=front at=left
   roof  id=coping kind=gable mat_slot=roof overhang=1
 

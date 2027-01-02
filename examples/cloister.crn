@@ -18,7 +18,7 @@ theme abbey:
 
 struct cloister size=13x7
   floor  mat_slot=floor
-  walls  mat_slot=wall height=5 to_roof=true
+  walls  mat_slot=wall height=5
   roof   kind=gable mat_slot=roof overhang=1
   # Three arches through the front wall, a pier between each two.
   arch   id=arcade from=1,1,6 to=3,4,6 repeat=3 step=4,0,0 mat_slot=arch

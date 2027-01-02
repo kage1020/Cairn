@@ -646,7 +646,7 @@ fn walls_gain_no_row_under_a_roof_whose_material_is_outside_its_block() {
     the_stair_literal_alone(&source, &out);
     assert_eq!(
         only_structure(&out),
-        only_structure(&lowered_at(&body(""), &Tables::pinned())),
+        only_structure(&lowered_at(&body(" to_roof=false"), &Tables::pinned())),
         "the walls end at their `height=` rows",
     );
 }

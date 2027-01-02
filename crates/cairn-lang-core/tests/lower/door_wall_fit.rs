@@ -189,10 +189,10 @@ fn a_door_in_walls_that_paint_nothing_defers_to_them() {
 
 #[test]
 fn a_door_under_a_one_row_course_is_refused_for_want_of_a_row_for_its_upper_half() {
-    // `walls height=1` paints row 1 only. The roof slot is a stair, as a sloped roof needs.
+    // `walls height=1 to_roof=false` paints row 1 only. The roof slot is a stair, as a sloped roof needs.
     let src = format!(
         "{THEME}struct hut size=5x5\n  \
-         walls mat_slot=wall height=1\n  \
+         walls mat_slot=wall height=1 to_roof=false\n  \
          roof kind=gable mat_slot=roof\n  \
          door id=e side=front at=center\n",
     );

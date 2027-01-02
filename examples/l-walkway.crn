@@ -9,7 +9,7 @@
 
 def cottage size=5x5:
   floor id=floor mat_slot=floor
-  walls id=walls class=outer mat_slot=wall height=3 to_roof=true
+  walls id=walls class=outer mat_slot=wall height=3
   door  id=entry      side=front at=center
   door  id=side_entry side=left  at=center
   roof  id=roof kind=gable mat_slot=roof

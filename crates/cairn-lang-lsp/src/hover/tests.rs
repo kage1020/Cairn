@@ -148,10 +148,10 @@ fn a_member_that_writes_no_blockstate_says_so() {
                  **`intent_state`**: nothing written\n\n\
                  **`resolved_state`** on java, with no version pinned:\n\
                  - `struct::keep`: `minecraft:spruce_log` in 12 cells, \
-                 `minecraft:cherry_planks` in 33 cells\n\n\
+                 `minecraft:cherry_planks` in 41 cells\n\n\
                  **`resolved_state`** on bedrock, with no version pinned:\n\
                  - `struct::keep`: `minecraft:spruce_log` in 12 cells, \
-                 `minecraft:cherry_planks` in 33 cells",
+                 `minecraft:cherry_planks` in 41 cells",
                 quoted("walls"),
             ),
             range(8, 2, 7),

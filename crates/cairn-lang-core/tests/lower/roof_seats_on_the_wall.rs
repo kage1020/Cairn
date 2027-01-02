@@ -14,7 +14,7 @@ fn roof(size: &str, kind: &str) -> BlockArrayIr {
          slot wall -> @cobblestone\n  \
          slot roof -> @spruce_stairs\n\n\
          struct s size={size}\n  \
-         walls mat_slot=wall height=3\n  \
+         walls mat_slot=wall height=3 to_roof=false\n  \
          roof  kind={kind} mat_slot=roof overhang=0\n",
     );
     let module = parse(&src).expect("parse");

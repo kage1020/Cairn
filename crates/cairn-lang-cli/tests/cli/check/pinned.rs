@@ -32,7 +32,7 @@ const ROOF_OUTSIDE_THE_STAIR_FAMILY: &str = concat!(
     "  slot wall -> @cobblestone\n",
     "  slot roof -> @cobblestone\n\n",
     "struct hut size=5x3\n",
-    "  walls class=outer mat_slot=wall height=3\n",
+    "  walls class=outer mat_slot=wall height=3 to_roof=false\n",
     "  roof kind=gable mat_slot=roof overhang=0\n",
 );
 

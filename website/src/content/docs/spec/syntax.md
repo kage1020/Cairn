@@ -688,8 +688,9 @@ server shows the entry's own line on hover.
 - **`walls`.** The footprint's outer ring in its material, from the row above the floor. See
   [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
   - **`height=`.** How many rows the walls rise.
-  - **`to_roof=`.** With `true`, each column of the ring goes on above those rows to the roof over
-    it. See [Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
+  - **`to_roof=`.** Whether each column of the ring goes on above those rows to the roof over it, as
+    it does when the key is absent. With `false` the walls end at those rows and leave air above
+    them. See [Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
 - **`fill`.** A box of its material, or of water poured once the blocks it may hold are placed.
   See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
   - **`from=`.** One corner of the box, a coordinate triple.

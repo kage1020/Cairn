@@ -13,7 +13,7 @@ const SHED_ON_COBBLESTONE: &str = concat!(
     "  slot wall -> @cobblestone\n",
     "  slot roof -> @cobblestone\n\n",
     "struct hut size=5x5\n",
-    "  walls mat_slot=wall height=3\n",
+    "  walls mat_slot=wall height=3 to_roof=false\n",
     "  roof kind=shed slope_to=front mat_slot=roof\n",
     "  door side=3\n",
 );
@@ -99,7 +99,7 @@ fn a_token_some_version_writes_under_another_id_is_weighed_without_a_target() {
         tmp.path(),
         "hut.crn",
         "theme t:\n  slot wall -> @cobblestone\n  slot roof -> @oak_sign\n\n\
-         struct hut size=5x5\n  walls mat_slot=wall height=3\n  \
+         struct hut size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  \
          roof kind=shed slope_to=front mat_slot=roof\n",
     );
     let bare = check(&src, &[]);
@@ -157,7 +157,7 @@ fn a_finding_whose_verdict_is_a_targets_pack_is_left_to_a_pinned_check() {
         "  slot roof -> @wall.stone.cobble\n\n",
         "struct s size=5x5\n",
         "  floor mat_slot=floor\n",
-        "  walls mat_slot=wall height=3\n",
+        "  walls mat_slot=wall height=3 to_roof=false\n",
         "  roof kind=gable mat_slot=roof\n",
     );
     let tmp = tempfile::TempDir::new().expect("tempdir");
@@ -202,7 +202,7 @@ fn an_id_no_shipped_version_declares_is_left_to_a_pinned_check() {
         "  slot wall -> @cobblestone\n",
         "  slot roof -> @oak_stair\n\n",
         "struct hut size=5x5\n",
-        "  walls mat_slot=wall height=3\n",
+        "  walls mat_slot=wall height=3 to_roof=false\n",
         "  roof kind=gable mat_slot=roof\n",
     );
     let tmp = tempfile::TempDir::new().expect("tempdir");
@@ -257,7 +257,7 @@ fn variant_roofs(java: &str, bedrock: &str) -> String {
     format!(
         "@cairn 2026.06\n\ntheme t_java:\n  slot wall -> @stone\n  slot roof -> {java}\n\n\
          theme t_bedrock:\n  slot wall -> @stone\n  slot roof -> {bedrock}\n\n\
-         struct s size=5x5\n  walls mat_slot=wall height=3\n  roof kind=gable mat_slot=roof\n"
+         struct s size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof\n"
     )
 }
 

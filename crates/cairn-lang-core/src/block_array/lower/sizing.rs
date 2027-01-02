@@ -203,9 +203,9 @@ pub(super) fn walls_rise_to_roof<'a>(
 ) -> bool {
     painting_wall_members(flattened, scope, registry, theme_missing).any(|(member, y_offset, h)| {
         y_offset.saturating_add(h) == wall_top
-            && matches!(
+            && !matches!(
                 member.arguments.get("to_roof").map(|raw| &raw.value.kind),
-                Some(ValueKind::Bool(true))
+                Some(ValueKind::Bool(false))
             )
     })
 }

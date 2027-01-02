@@ -1,5 +1,5 @@
-//! Painting a `walls` member: its `height=` rows, and with `to_roof=true` the rows between them
-//! and the roof (`spec/compilation` "Gable roof voxel rules").
+//! Painting a `walls` member: its `height=` rows, and the rows between them and the roof unless
+//! the line says `to_roof=false` (`spec/compilation` "Gable roof voxel rules").
 
 use std::collections::{HashMap, HashSet};
 
@@ -51,21 +51,22 @@ pub(super) fn fill_walls(
         },
         "`true` or `false`",
     );
-    let asked = matches!(to_roof, Ok(Some(true)));
-    let built = raise_walls(member, y_offset, asked, ctx, palette, canvas, diagnostics);
+    let read = to_roof.as_ref().ok().copied().flatten();
+    let built = raise_walls(member, y_offset, read, ctx, palette, canvas, diagnostics);
     if let Err(argument) = to_roof {
         diagnostics.push(argument.report(built.err().map_or(
-            "the walls end at the last of their `height=` rows, as `to_roof=false` leaves them",
+            "these walls are built as they are without the key, up to a roof over them",
             Unbuilt::note,
         )));
     }
 }
 
-/// [`fill_walls`] with `to_roof=` read as `to_roof`, answering why the walls paint nothing.
+/// [`fill_walls`] with `to_roof=` read as `to_roof`, `None` when the line leaves it out, answering
+/// why the walls paint nothing.
 fn raise_walls(
     member: &Member,
     y_offset: u32,
-    to_roof: bool,
+    to_roof: Option<bool>,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
@@ -89,18 +90,19 @@ fn raise_walls(
     let end = height
         .saturating_add(y_offset)
         .min(ctx.dims.y.saturating_sub(1));
-    let undersides = if to_roof {
+    let ring = ring(ctx);
+    if to_roof == Some(true) {
         diagnostics.extend(routed_past(member, end, ctx));
-        roof_undersides(end, ctx)
-    } else {
-        HashMap::new()
+    }
+    let undersides = match to_roof {
+        Some(false) => HashMap::new(),
+        Some(true) | None => roof_undersides(end, ctx),
     };
     let top_of = |column: (u32, u32)| {
         undersides
             .get(&column)
             .map_or(end, |row| row.saturating_sub(1))
     };
-    let ring = ring(ctx);
     let reach = ring
         .iter()
         .map(|&(column, _)| top_of(column))
@@ -203,8 +205,8 @@ fn routed_past(member: &Member, end: u32, ctx: &StructCtx<'_>) -> Option<Diagnos
                  and these end at row {end}; the value was ignored"
             ),
             format!(
-                "a roof seats on row {seat}, so the walls that end there are the ones that \
-                 rise to it — write `to_roof=true` on those, or remove the argument"
+                "a roof seats on row {seat}, and the walls that end there rise to it without the \
+                 key — remove the argument"
             ),
         )
     } else {

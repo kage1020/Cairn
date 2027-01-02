@@ -33,7 +33,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 
 | ファイル | 内容 |
 |---|---|
-| [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`。正面の壁に向かって高くなる片流れの屋根と、その下まで壁を延ばす `to_roof=true`。 |
+| [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`。正面の壁に向かって高くなる片流れの屋根と、その下まで立ち上がる壁。 |
 | [`roof-hip.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-hip.crn) | 正方形の敷地に `kind=hip`。4 つの斜面が 1 つの頂部に集まる寄棟屋根。 |
 | [`roof-flat.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-flat.crn) | `kind=flat`。1 層の平らな屋根と、それを壁の外まで広げる軒の出 (overhang)。 |
 | [`pavilion.crn`](https://github.com/kage1020/Cairn/blob/main/examples/pavilion.crn) | 壁のない屋根。`column` を並べた柱に載り、頂部の上には `fill` の飾りが立つ。 |

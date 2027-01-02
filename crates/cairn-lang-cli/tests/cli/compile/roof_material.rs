@@ -15,7 +15,7 @@ fn roofed_source(material: &str) -> String {
          \x20\x20slot roof  -> @{material}\n\n\
          struct hut size=5x3\n\
          \x20\x20floor mat_slot=floor\n\
-         \x20\x20walls class=outer mat_slot=wall height=3\n\
+         \x20\x20walls class=outer mat_slot=wall height=3 to_roof=false\n\
          \x20\x20roof  kind=gable mat_slot=roof overhang=0\n"
     )
 }
