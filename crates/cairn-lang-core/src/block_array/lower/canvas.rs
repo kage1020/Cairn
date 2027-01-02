@@ -408,16 +408,20 @@ impl Canvas {
         self.owner_of(self.dims.index(pos.0, pos.1, pos.2)?)
     }
 
+    /// The box each entity placed is declared to stand in.
+    pub(super) fn entity_boxes(&self) -> Vec<Bbox> {
+        self.entities
+            .iter()
+            .filter_map(|&(member, _, _)| Some(self.declared(member)?.bbox))
+            .collect()
+    }
+
     /// Leave as the world has it each cell of the base row in the ring `overhang` cells wide round
     /// the footprint that no member builds in (`spec/compilation` "Level grouping and volume
     /// derivation").
     pub(super) fn leave_ground(&mut self, overhang: u32, palette: &mut ScopePalette) {
         let in_ring = |at: u32, side: u32| at < overhang || at >= side - overhang;
-        let entities: Vec<Bbox> = self
-            .entities
-            .iter()
-            .filter_map(|&(member, _, _)| Some(self.declared(member)?.bbox))
-            .collect();
+        let entities = self.entity_boxes();
         let left: Vec<usize> = (0..self.dims.z)
             .flat_map(|z| (0..self.dims.x).map(move |x| (x, 0, z)))
             .filter(|&(x, _, z)| in_ring(x, self.dims.x) || in_ring(z, self.dims.z))

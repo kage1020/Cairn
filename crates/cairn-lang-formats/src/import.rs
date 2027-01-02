@@ -134,8 +134,6 @@ pub enum LossKind {
     BlockEntities,
     /// Entities.
     Entities,
-    /// Structure voids, written as air in a body that is written.
-    StructureVoids,
     /// The palettes of a `.nbt` past the first.
     ExtraPalettes,
     /// A body, or chunks of one, that hold no block other than `minecraft:air` and
@@ -299,12 +297,12 @@ pub enum ImportError {
         /// The bodies, in the file's order.
         bodies: Vec<String>,
     },
-    /// A `.mcstructure` whose blocks take more palette entries than a block array holds once air
-    /// and each block standing in water are told apart.
+    /// A `.nbt` or `.mcstructure` whose blocks take more palette entries than a block array holds
+    /// once air, a structure void and, on Bedrock, each block standing in water are told apart.
     #[error(
-        "the structure's blocks, with air and each block standing in water told apart, take more \
-         than the {limit} palette entries a block array holds. Fix: save it as smaller \
-         structures",
+        "the structure's blocks, with air, a structure void and each block standing in water told \
+         apart, take more than the {limit} palette entries a block array holds. Fix: save it as \
+         smaller structures",
         limit = PALETTE_CAPACITY
     )]
     GridPaletteTooLarge,
@@ -319,6 +317,12 @@ pub enum ImportError {
     /// The grids have no transliteration.
     #[error("{0}")]
     Transliterate(#[from] TransliterateError),
+}
+
+impl From<grid::GridPaletteTooLarge> for ImportError {
+    fn from(_: grid::GridPaletteTooLarge) -> Self {
+        Self::GridPaletteTooLarge
+    }
 }
 
 /// Why a structure file on disk has no decoding.
@@ -532,7 +536,10 @@ fn decode_nbt<R: Read>(
     let stamp = java_stamp(read.data_version)?;
     let unit = GridUnit {
         name: unit_names([(stem, read.volume.dims())]).remove(0),
-        grid: grid::java_grid(&read.volume, &stamp.registry()),
+        grid: grid::with_voids(
+            grid::java_grid(&read.volume, &stamp.registry()),
+            &read.voids,
+        )?,
         corner: (0, 0, 0),
         comment: Vec::new(),
     };
@@ -540,10 +547,6 @@ fn decode_nbt<R: Read>(
     let name = &unit.name;
     lose_block_entities(losses, name, read.volume.block_entities());
     lose_entities(losses, name, &read.entities);
-    let voids = cells_outside(&read.voids, unit.grid.dims(), &air);
-    if voids > 0 && unit.grid.holds_block() {
-        losses.push(void_loss(name, voids));
-    }
     if read.palettes > 1 {
         losses.push(SemanticLoss {
             unit: Some(name.clone()),
@@ -760,8 +763,7 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
             .states_at(&version)
             .expect("the loader refuses a pack without a state map for a targetable version");
         let view = pack.view(Some(&version));
-        let grid = grid::bedrock_grid(volume, &states, &view)
-            .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
+        let grid = grid::bedrock_grid(volume, &states, &view)?;
         let stamp = ImportStamp::bedrock(version.clone(), saved, uniform);
         let undeclared = view
             .block_ids()
@@ -808,10 +810,6 @@ fn bedrock_losses(
 ) {
     let name = unit.name.as_str();
     let held = unit.grid.holds_block();
-    let voids = cells_outside(&volume_losses.voids, unit.grid.dims(), air);
-    if voids > 0 && held {
-        losses.push(void_loss(name, voids));
-    }
     if !held {
         losses.push(air_only_loss(name));
     }
@@ -843,8 +841,8 @@ fn bedrock_losses(
         lose(
             LossKind::VoidWater,
             format!(
-                "water stands over a structure void at {}, which the import writes as air; the \
-                 water is not written",
+                "water stands over a structure void at {}, which the import writes as the void \
+                 alone; the water is not written",
                 cells_word(void_water)
             ),
         );
@@ -913,20 +911,6 @@ fn cells_outside(marked: &[bool], dims: Dims, left_out: &[AirChunk]) -> usize {
                 .is_some_and(|cell| !left_out.iter().any(|chunk| chunk.contains(cell)))
         })
         .count()
-}
-
-/// The loss of `cells` structure voids, written as air.
-fn void_loss(name: &str, cells: usize) -> SemanticLoss {
-    let verb = if cells == 1 { "holds" } else { "hold" };
-    SemanticLoss {
-        unit: Some(name.to_owned()),
-        kind: LossKind::StructureVoids,
-        what: format!(
-            "{} {verb} a structure void, which a placement leaves as the world has it, and the \
-             import writes air there, which a placement clears",
-            cells_word(cells)
-        ),
-    }
 }
 
 /// The loss of `block_entities`, which an import does not write.

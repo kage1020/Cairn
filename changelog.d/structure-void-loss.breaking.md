@@ -1,0 +1,1 @@
+- *(formats)* `import::LossKind::StructureVoids` is gone, since an import writes a structure void back.

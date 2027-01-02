@@ -369,6 +369,7 @@ fn lower_site<'a>(
                 anchor,
                 walls: lowered.walls,
                 cut: lowered.cut,
+                entity_boxes: lowered.entity_boxes,
                 footprint: Footprint::of_size(def_size),
                 judged: lowered.judged,
                 placement: Placement {
