@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
-use crate::block_array::geometry::Declared;
+use crate::block_array::geometry::{Bbox, Declared};
 use crate::block_array::material::is_stand_in;
 use crate::block_array::{
     BlockEntity, BlockEntityData, BlockState, Dims, Entity, EntityData, PALETTE_CAPACITY, Palette,
@@ -406,6 +406,38 @@ impl Canvas {
     /// wrote or one outside the grid.
     pub(super) fn owner_at(&self, pos: (u32, u32, u32)) -> Option<u32> {
         self.owner_of(self.dims.index(pos.0, pos.1, pos.2)?)
+    }
+
+    /// The box each entity placed is declared to stand in.
+    pub(super) fn entity_boxes(&self) -> Vec<Bbox> {
+        self.entities
+            .iter()
+            .filter_map(|&(member, _, _)| Some(self.declared(member)?.bbox))
+            .collect()
+    }
+
+    /// Leave as the world has it each cell of the base row in the ring `overhang` cells wide round
+    /// the footprint that no member builds in (`spec/compilation` "Level grouping and volume
+    /// derivation").
+    pub(super) fn leave_ground(&mut self, overhang: u32, palette: &mut ScopePalette) {
+        let in_ring = |at: u32, side: u32| at < overhang || at >= side - overhang;
+        let entities = self.entity_boxes();
+        let left: Vec<usize> = (0..self.dims.z)
+            .flat_map(|z| (0..self.dims.x).map(move |x| (x, 0, z)))
+            .filter(|&(x, _, z)| in_ring(x, self.dims.x) || in_ring(z, self.dims.z))
+            .filter(|&cell| {
+                self.owner_at(cell).is_none() && !entities.iter().any(|held| held.contains(cell))
+            })
+            .filter_map(|(x, y, z)| self.dims.index(x, y, z))
+            .collect();
+        if left.is_empty() {
+            return;
+        }
+        let ground = palette.intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID));
+        self.name(ground);
+        for index in left {
+            self.voxels[index] = ground;
+        }
     }
 
     /// [`Self::owner_at`] for the cell at `index`, as [`Dims::index`] numbers it.

@@ -19,8 +19,6 @@ use cairn_lang_formats::litematic::{litematic_files, prepare_litematic, read_lit
 use cairn_lang_formats::registry::builtin_pack;
 use cairn_lang_formats::schem::{prepare_schem, read_schem, schem_files};
 
-use cairn_lang_nbt::tag::Compound;
-
 use crate::common::{
     BedrockCell, admitted_versions, bedrock_cells, compile_source, examples, examples_dir, latest,
     states_for,
@@ -232,9 +230,6 @@ fn imports_as_read_back(
             .expect("the file reads back")
             .volume;
         bedrock_cells(&volume)
-            .into_iter()
-            .map(void_as_air)
-            .collect::<Vec<_>>()
     };
     let parts: Vec<_> = parts
         .iter()
@@ -271,27 +266,6 @@ fn states(array: &BlockArray) -> Vec<BlockState> {
         .iter()
         .map(|slot| array.palette.entries[usize::from(slot.0)].clone())
         .collect()
-}
-
-/// `array`'s cells as an import of it in `format` builds them: a `.nbt` leaves a structure void
-/// out, so its import writes air there, while a `.litematic` and a `.schem` keep the block.
-fn imported_states(array: &BlockArray, format: ImportFormat) -> Vec<BlockState> {
-    states(array)
-        .into_iter()
-        .map(|state| {
-            if format == ImportFormat::Nbt && state.is_structure_void() {
-                BlockState::air()
-            } else {
-                state
-            }
-        })
-        .collect()
-}
-
-/// `cell` as an import builds it: a structure void, `-1` in the first layer, as air.
-fn void_as_air((block, liquid): BedrockCell) -> BedrockCell {
-    let block = block.or_else(|| Some((BlockState::AIR_ID.to_owned(), Compound::new())));
-    (block, liquid)
 }
 
 /// The import of `file`, failing with its name.
@@ -423,10 +397,7 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                     .collect();
                                 assert_eq!(
                                     assembled(array.dims, &parts),
-                                    imported_states(array, format)
-                                        .into_iter()
-                                        .map(Some)
-                                        .collect::<Vec<_>>(),
+                                    states(array).into_iter().map(Some).collect::<Vec<_>>(),
                                     "{label}: `{}`",
                                     body.name
                                 );

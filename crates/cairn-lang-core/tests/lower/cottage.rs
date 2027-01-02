@@ -4,7 +4,7 @@
 use cairn_lang_core::block_array::BlockState;
 use cairn_lang_core::check::DiagnosticCode;
 
-use crate::common::{door_at, lowered, oak_door, read_example};
+use crate::common::{door_at, lowered, oak_door, read_example, state_at};
 
 #[test]
 fn cottage_lowers_to_overhang_inflated_volume() {
@@ -36,27 +36,21 @@ fn cottage_floor_plane_fills_interior_only() {
     let out = lowered(&read_example("cottage.crn"));
     let ba = out.structures.get("struct::cottage").unwrap();
     // Interior x∈[1, 9], z∈[1, 7] (overhang=1). 9 * 7 = 63 oak_planks cells.
-    let mut interior_non_air = 0;
-    let mut overhang_non_air = 0;
+    let mut interior = Vec::new();
+    let mut overhang = Vec::new();
     for z in 0..ba.dims.z {
         for x in 0..ba.dims.x {
-            let i = ba.dims.index(x, 0, z).expect("in-range coord");
-            if ba.voxels[i].0 == 0 {
-                continue;
-            }
             let in_interior = (1..=9).contains(&x) && (1..=7).contains(&z);
-            if in_interior {
-                interior_non_air += 1;
+            let plane = if in_interior {
+                &mut interior
             } else {
-                overhang_non_air += 1;
-            }
+                &mut overhang
+            };
+            plane.push(state_at(ba, x, 0, z).id.as_str());
         }
     }
-    assert_eq!(interior_non_air, 9 * 7);
-    assert_eq!(
-        overhang_non_air, 0,
-        "overhang ring of the floor plane must stay air",
-    );
+    assert_eq!(interior, ["minecraft:oak_planks"; 9 * 7]);
+    assert_eq!(overhang, ["minecraft:structure_void"; 11 * 9 - 9 * 7]);
 }
 
 #[test]

@@ -318,7 +318,7 @@ fn odd_shed(first: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
+fn a_structure_void_is_written_and_extra_palettes_and_entities_are_reported_lost() {
     let import = imported(
         &odd_shed("minecraft:stone"),
         ImportFormat::Nbt,
@@ -329,13 +329,14 @@ fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
         [WrittenBody {
             name: "odd_shed".to_owned(),
             chunks: Vec::new(),
-            lines: 2,
+            lines: 3,
         }]
     );
     assert!(import.transliteration.source.ends_with(
         "struct odd_shed size=3x1\n  \
            raw_repeat count=2 step=2,0,0\n    \
-             raw_block mat=minecraft:stone at=0,0,0 origin=imported\n"
+             raw_block mat=minecraft:stone at=0,0,0 origin=imported\n  \
+           raw_block mat=minecraft:structure_void at=1,0,0 origin=imported\n"
     ));
     assert_eq!(
         import.decoded.losses,
@@ -345,12 +346,6 @@ fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
                 "odd_shed",
                 LossKind::Entities,
                 "1 entity is not written, since an import writes blocks only: 1 `minecraft:cow`"
-            ),
-            loss(
-                "odd_shed",
-                LossKind::StructureVoids,
-                "1 cell holds a structure void, which a placement leaves as the world has it, \
-                 and the import writes air there, which a placement clears"
             ),
             loss(
                 "odd_shed",
@@ -571,7 +566,7 @@ fn voided_nbt(array: &BlockArray, voids: &[i32]) -> Vec<u8> {
 }
 
 #[test]
-fn the_structure_voids_of_a_chunk_left_out_are_not_reported_as_written_air() {
+fn a_chunk_of_structure_voids_alone_is_left_out_and_the_voids_of_one_written_are_kept() {
     let dims = Dims { x: 97, y: 1, z: 1 };
     let slots: Vec<u16> = (0..97).map(|x| u16::from(x % 96 == 0)).collect();
     let array = array_of("gap", dims, &["minecraft:stone"], &slots);
@@ -581,15 +576,25 @@ fn the_structure_voids_of_a_chunk_left_out_are_not_reported_as_written_air() {
         "gap.nbt",
     );
     assert_eq!(
+        import
+            .transliteration
+            .source
+            .matches("mat=minecraft:structure_void at=10,0,0 ")
+            .count(),
+        1,
+    );
+    assert_eq!(
+        import
+            .transliteration
+            .source
+            .matches("minecraft:structure_void")
+            .count(),
+        1,
+    );
+    assert_eq!(
         import.decoded.losses,
         [
             intent_loss(),
-            loss(
-                "gap",
-                LossKind::StructureVoids,
-                "1 cell holds a structure void, which a placement leaves as the world has it, \
-                 and the import writes air there, which a placement clears"
-            ),
             loss(
                 "gap",
                 LossKind::AirOnly,

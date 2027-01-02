@@ -92,7 +92,8 @@ fn neighbour<'a>(
 impl Surroundings for BlockArray {
     fn state_at(&self, (x, y, z): Cell) -> Option<&BlockState> {
         let slot = self.voxels[self.dims.index(x, y, z)?];
-        Some(&self.palette.entries[usize::from(slot.0)])
+        let state = &self.palette.entries[usize::from(slot.0)];
+        (!state.is_structure_void()).then_some(state)
     }
 
     fn named(&self, cell: Cell) -> String {

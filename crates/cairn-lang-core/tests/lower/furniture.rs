@@ -29,7 +29,10 @@ type Placed = ((u32, u32, u32), String);
 /// The blocks other than cobblestone and air that `out` builds.
 fn built(out: &BlockArrayIr) -> Vec<Placed> {
     blocks_where(only_structure(out), |id| {
-        !matches!(id, "minecraft:cobblestone" | "minecraft:air")
+        !matches!(
+            id,
+            "minecraft:air" | "minecraft:structure_void" | "minecraft:cobblestone"
+        )
     })
 }
 

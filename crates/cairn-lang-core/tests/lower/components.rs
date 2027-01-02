@@ -43,7 +43,10 @@ fn built(members: &str) -> Vec<((u32, u32, u32), String)> {
 /// The blocks other than air, the walls and the roof in `out`'s one structure.
 fn components(out: &cairn_lang_core::block_array::BlockArrayIr) -> Vec<((u32, u32, u32), String)> {
     blocks_where(only_structure(out), |id| {
-        !matches!(id, "minecraft:air" | "minecraft:cobblestone")
+        !matches!(
+            id,
+            "minecraft:air" | "minecraft:structure_void" | "minecraft:cobblestone"
+        )
     })
 }
 

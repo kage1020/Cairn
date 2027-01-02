@@ -228,14 +228,18 @@ pub(crate) fn toward(cell: Cell, faces: Faces, dims: Dims) -> impl Iterator<Item
         .filter_map(move |face| step(cell, face, dims))
 }
 
-/// The block at `cell` of `array`, or `None` for air.
+/// The block at `cell` of `array`, or `None` for air and for a cell left as the world has it.
 pub(crate) fn state_at(array: &BlockArray, (x, y, z): Cell) -> Option<&BlockState> {
     let slot = array
         .dims
         .index(x, y, z)
         .and_then(|index| array.voxels.get(index))
         .filter(|slot| slot.0 != 0)?;
-    array.palette.entries.get(usize::from(slot.0))
+    array
+        .palette
+        .entries
+        .get(usize::from(slot.0))
+        .filter(|state| !state.is_structure_void())
 }
 
 /// The cells beside `cell` that lie in `dims`.

@@ -62,7 +62,7 @@ fn a_raw_fill_writes_its_block_into_every_cell_of_its_box_with_its_corners_in_ei
     assert_eq!(
         layer(array, 0),
         [
-            ".......", ".......", "..===..", "..===..", ".......", ".......",
+            "_______", "_....._", "_.===._", "_.===._", "_....._", "_______",
         ],
     );
     assert_eq!(
@@ -81,7 +81,7 @@ fn a_raw_member_under_a_level_is_measured_from_the_level() {
     assert_eq!(out.diagnostics, []);
     let array = only_structure(&out);
     assert_eq!(layer(array, 1)[2], ".#===#.");
-    assert_eq!(layer(array, 0)[2], ".......");
+    assert_eq!(layer(array, 0)[2], "_....._");
 }
 
 #[test]

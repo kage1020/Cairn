@@ -546,9 +546,11 @@ none: its strip goes round the box, or skips the cells inside it under `W_WALKWA
 whose first row stands at the world origin, so rows of two sites are not compared, and a walkway
 routes around the placements of its own site only.
 Inside one body, overlapping members merge by phase; between two structure files there is nothing
-to merge. A placement's file writes air in every cell its body does not fill, so which of two
-overlapping files holds a shared cell depends on the order they are placed in, and the source names
-no order. That is why the overlap is an error. Lowering raises it once every row is placed, so
+to merge. A placement's file writes air in the cells its body does not fill, but for the ground row
+under its eaves ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), so which of two overlapping
+files holds a shared cell depends on the order they are placed in, and the source names no order.
+That is why the overlap is an error. Lowering raises it once every row is placed, so
 `cairn check` reports it without a `--target` too. A walkway's file leaves every cell of its box
 that its strip does not lay as a structure void, which placing it does not touch
 ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), so only the cells its strip lays
@@ -556,8 +558,10 @@ can overlap.
 
 Two overlaps between structure files are not compared yet:
 
-- a strip inside the box of a placement it joins, as under that placement's eaves, is not
-  reported, though that placement's file writes air there too;
+- a strip that crosses the box of a placement it joins above the ground row, as a bridge between
+  upper floors does under the eaves, is not reported, though that placement's file writes air there
+  too. On the ground row the file leaves the cells under its eaves as the world has them, and the
+  strip stands whichever file is placed first;
 - two walkways are not compared with each other, so where two strips cross, which one's block
   stands at the cell both lay depends on the order their files are placed in.
 
@@ -835,8 +839,8 @@ water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_w
   §6.3](/spec/blockstate/#63-waterlogged)). A neighbour holding any other block keeps it out, a
   glass pane as well as a full block.
 
-A cell outside the body's array is not judged: what stands there is the world's, which the build
-does not know. Nor is a neighbour the pack cannot answer for at the target, as when the canonical
+A cell outside the body's array is not judged, nor is one that holds a structure void: what stands
+there is the world's, which the build does not know. Nor is a neighbour the pack cannot answer for at the target, as when the canonical
 blocks a Bedrock block may be disagree. A body is not judged at all when an error refuses one of its
 members, whether its lowering raises it or the resolver does, as for a `mat_slot=` its theme does
 not declare (`E_UNRESOLVED_SLOT`) or binds to no material (`E_UNKNOWN_SLOT_TARGET`): a refused
@@ -959,7 +963,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air` and `minecraft:structure_void`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air` and `minecraft:structure_void`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing
@@ -1704,6 +1708,7 @@ triple with open air behind it, is reported.
 Both checks run as the [constraint checks](#constraint-checks) do: at a pinned target, on each body
 once every member of it is painted, and never on a body whose lowering raised an error. Each
 reports a member once, at its line, with the count of what its entity fails against and the first,
-a cell written as the member's `at=` would write it; a cell outside the body's array is not judged.
+a cell written as the member's `at=` would write it; a cell outside the body's array or holding a
+structure void is not judged.
 `W_ENTITY_CLIPPING` is a warning for the reason the constraint checks are
 ([§11.3](#113-error-vs-warning)).

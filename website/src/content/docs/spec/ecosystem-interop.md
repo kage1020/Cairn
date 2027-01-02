@@ -32,7 +32,9 @@ the void in its palette and the compound as given. A `.mcstructure` holds `-1` t
 layer and lists no `minecraft:structure_void` in its palette. A `.litematic` and a `.schem` have no
 such cell, so they write the block, which Litematica and, from 7.3.0, WorldEdit leave out when they
 paste. A walkway's array holds one in each cell of its box that its strip does not lay
-([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), and a struct's or a placement's
+in each cell its base row leaves to the ground under its eaves ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)).
 
 ### 12.1.1 Litematica
 
@@ -204,14 +206,14 @@ the line it would have written, and a fix: replacing those blocks, or, when one 
 ([§12.4](#124-import-stamping-and-pitfalls)), opening and saving the file in that release, which
 renames a block an older one spelled otherwise. A cell no raw member builds as the file holds it
 refuses the import rather than writing it wrong. So does a structure whose blocks take more palette
-entries than a block array holds, counting a block that stands in water apart from the same block
-dry, and so does a block whose id or state no `mat=` value can spell, such as an id with a `-` in
-it, which the refusal names. So does a body cut into chunks whose chunks of air and structure voids
-alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it stood
-([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no block other than
-`minecraft:air` and `minecraft:structure_void` is refused too, naming each, since an import does not
-write such a body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader
-refuses included, is exit 1, and nothing is written.
+entries than a block array holds, counting a structure void as one and a block that stands in water
+apart from the same block dry, and so does a block whose id or state no `mat=` value can spell, such
+as an id with a `-` in it, which the refusal names. So does a body cut into chunks whose chunks of
+air and structure voids alone, left out, leave a chunk that no `east_of=` or `north_of=` stands
+where it stood ([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no block
+other than `minecraft:air` and `minecraft:structure_void` is refused too, naming each, since an
+import does not write such a body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the
+format's reader refuses included, is exit 1, and nothing is written.
 
 The last step closes the loop. `cairn diff-blocks` builds the lift at the target the structure file
 is stamped with and compares the two cell by cell ([§12.2.1](#1221-diffing-a-lift)), names each
@@ -550,8 +552,10 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
 - **Boxes.** A body's blocks are cut into boxes of one block each, a `raw_block` for a box of one
   cell and a `raw_fill` for any other. The cells are visited `x` fastest, then `z`, then `y`, and at
   each one no box has taken, a box grows along `x`, then `z`, then `y`, as far as every cell it
-  would take holds its block. Air is not written, except for one `raw_block mat=minecraft:air` at
-  the first cell of the top row when no box reaches that row, so the struct is as tall as the file.
+  would take holds its block. A structure void is cut into boxes as a block is, so the source leaves
+  the cells to the world that the file does. Air is not written, except for one `raw_block
+  mat=minecraft:air` at the first cell of the top row when no box reaches that row, so the struct is
+  as tall as the file.
 - **Repeats.** Boxes of one block and one size whose corners stand a fixed step apart fold into a
   `raw_repeat`, which writes the box once ([Materials and Themes
   §7.4](/spec/materials-themes/#74-raw-blocks)). Each box not yet folded is tried, in the order of
@@ -653,24 +657,22 @@ that the source does not carry, by the body it is in:
   an import does not write, with how many block entities of each id;
 - entities, with how many of each id, since an import writes blocks only
   ([Entities](/spec/entities/));
-- structure voids, the cells a `.nbt`'s `blocks` lists nothing at and the `-1` of a `.mcstructure`'s
-  first layer, which a placement leaves as the world has them, and which the import writes as air,
-  which a placement clears;
 - the palettes of a `.nbt` past its first, of which a placement picks one at random;
 - a body that holds no block other than `minecraft:air` and `minecraft:structure_void`, such as a
-  Litematica region drawn over empty space, which is not written, reported in place of its structure
-  voids and the water over them ([§12.3.1](#1231-what-an-import-writes));
+  Litematica region drawn over empty space, which is not written, reported in place of the water
+  over its structure voids ([§12.3.1](#1231-what-an-import-writes));
 - the chunks of a body that hold no block other than `minecraft:air` and `minecraft:structure_void`,
   which are not written, reported in one line naming each after the body's other losses, in place of
-  their structure voids and the water over them ([§12.3.1](#1231-what-an-import-writes));
+  the water over their structure voids ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block with no canonical state, written by its id alone and built with its block's
   default states and any connection states the rules derive, and why it has none, one warning for
   the states of an id that share the reason, naming one of them and counting the others
   ([§12.3.1](#1231-what-an-import-writes)); water at a block that cannot hold it as `waterlogged`,
-  which is not written; water over a structure void, which the import writes as air; a block that
-  always stands in water where the file's second layer holds none; a second-layer block other than
-  water, which no raw member writes; and what `block_position_data` holds other than block entity
-  data, such as a tick queue, by its key and with how many cells hold it, which is not written.
+  which is not written; water over a structure void, which the import writes as the void alone; a
+  block that always stands in water where the file's second layer holds none; a second-layer block
+  other than water, which no raw member writes; and what `block_position_data` holds other than
+  block entity data, such as a tick queue, by its key and with how many cells hold it, which is not
+  written.
 
 Other rules:
 

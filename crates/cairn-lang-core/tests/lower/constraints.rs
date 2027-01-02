@@ -481,6 +481,16 @@ fn a_neighbour_the_registry_cannot_judge_or_the_build_does_not_hold_is_not_judge
 }
 
 #[test]
+fn a_neighbour_left_as_the_world_has_it_is_not_judged() {
+    let source = floored(
+        "raw_block mat=minecraft:structure_void at=2,1,1\n  \
+         raw_block mat=minecraft:lever[face=wall, facing=south] at=2,1,2\n  \
+         raw_block mat=minecraft:sand at=2,2,1",
+    );
+    assert_eq!(findings(&source, &lowered_with(&source, &Catalog)), []);
+}
+
+#[test]
 fn a_registry_without_a_catalog_runs_no_check() {
     let source = bin(
         "raw_block mat=minecraft:lever[face=wall, facing=north] at=2,1,1\n  \

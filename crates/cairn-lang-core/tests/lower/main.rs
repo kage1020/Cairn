@@ -26,6 +26,7 @@ mod entities;
 mod entity_constraints;
 mod fill;
 mod furniture;
+mod ground_ring;
 mod intent;
 mod kept_dry;
 mod l_walkway;

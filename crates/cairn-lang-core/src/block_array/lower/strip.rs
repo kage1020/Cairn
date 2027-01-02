@@ -256,8 +256,11 @@ impl Surroundings for Strip<'_> {
             return Some(state);
         }
         for &(placement, array) in &self.site.bodies {
-            if let Some(slot) = slot_at(array, placement.origin, world) {
-                return Some(entry(array, slot));
+            if let Some(state) =
+                slot_at(array, placement.origin, world).map(|slot| entry(array, slot))
+                && !state.is_structure_void()
+            {
+                return Some(state);
             }
         }
         Some(entry(self.array, PaletteIndex::AIR))

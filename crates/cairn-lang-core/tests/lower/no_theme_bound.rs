@@ -106,6 +106,7 @@ fn a_themeless_scope_builds_its_roof_eave_and_plate_from_their_default_blocks() 
             "minecraft:air",
             "minecraft:oak_pressure_plate",
             "minecraft:spruce_stairs",
+            "minecraft:structure_void",
         ]),
     );
     for z in 1..6 {

@@ -397,7 +397,11 @@ pub fn same_build(left: &BlockArrayIr, right: &BlockArrayIr) -> bool {
 
 /// The cells of `array` that are not air.
 pub fn solid_cells(array: &BlockArray) -> usize {
-    array.voxels.iter().filter(|c| c.0 != 0).count()
+    array
+        .voxels
+        .iter()
+        .filter(|slot| array.palette.entries[usize::from(slot.0)].builds())
+        .count()
 }
 
 /// The block state at `(x, y, z)` of `array`.
@@ -549,8 +553,9 @@ pub fn bin(members: &str) -> String {
     )
 }
 
-/// Row `y` of `array`, one string per `z`, one character per `x`: `.` air, `~` water, `#`
-/// cobblestone, `=` stone, `p` a pane, `c` a chest, `s` a stair, each upper-case when waterlogged.
+/// Row `y` of `array`, one string per `z`, one character per `x`: `.` air, `_` a structure void,
+/// `~` water, `#` cobblestone, `=` stone, `p` a pane, `c` a chest, `s` a stair, each upper-case
+/// when waterlogged.
 ///
 /// # Panics
 ///
@@ -564,6 +569,7 @@ pub fn layer(array: &BlockArray, y: u32) -> Vec<String> {
                     let wet = state.properties.get("waterlogged").map(String::as_str);
                     let mark = match state.id.as_str() {
                         "air" | "minecraft:air" => '.',
+                        "minecraft:structure_void" => '_',
                         "minecraft:water" => '~',
                         "minecraft:cobblestone" => '#',
                         "minecraft:stone" => '=',

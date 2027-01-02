@@ -76,6 +76,8 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
+    /// The box each entity of the body is declared to stand in.
+    pub(super) entity_boxes: Vec<Bbox>,
     /// Whether the constraint checks judged the body.
     pub(super) judged: bool,
 }
@@ -149,7 +151,8 @@ pub(super) fn lower_body_to_block_array<'a>(
         paint_set: flattened.iter().map(|&(_, member)| member).collect(),
         defaulted: RefCell::default(),
     };
-    let (canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
+    let (mut canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
+    canvas.leave_ground(overhang, &mut palette);
     let stand_in = palette.stand_in();
     // Before anything reads the grid: a voxel painted after the palette filled holds air.
     let mut palette = match palette.into_palette() {
@@ -188,6 +191,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         placed_lines: canvas.placed_lines(),
         walls: ctx.wall_column,
         cut,
+        entity_boxes: canvas.entity_boxes(),
         judged,
     })
 }
