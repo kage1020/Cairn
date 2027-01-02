@@ -39,6 +39,11 @@ impl WallColumn {
         self.spans.is_empty()
     }
 
+    /// The lowest row the column holds, or `None` when it holds none.
+    pub(super) fn lowest(&self) -> Option<u32> {
+        self.spans.first().map(|&(start, _)| start)
+    }
+
     /// Whether the `height` rows from `y_start` all lie inside one course, not merely the union.
     pub(super) fn contains_rows(&self, y_start: u32, height: u32) -> bool {
         let Some(last_offset) = height.checked_sub(1) else {
