@@ -1,22 +1,43 @@
 import type { APIRoute } from "astro";
 
-import { markdownUrl, sidebarGroups, summary } from "../llms";
+import {
+  houseSections,
+  kilobytes,
+  markdownPages,
+  markdownUrl,
+  sidebarGroups,
+  summary,
+  type Page,
+} from "../llms";
 
 export const GET: APIRoute = async ({ site }) => {
   if (!site) {
     throw new Error("llms.txt links absolute URLs, so `site` must be set in astro.config.mjs");
   }
-  const sections = (await sidebarGroups()).map(({ label, pages }) => {
-    const links = pages.map((page) => {
-      const description = page.data.description ? `: ${page.data.description}` : "";
-      return `- [${page.data.title}](${markdownUrl(page, site)})${description}`;
-    });
+  const link = (page: Page) => `[${page.data.title}](${markdownUrl(page, site)})`;
+  const groups = (await sidebarGroups()).map(({ label, pages }) => {
+    const links = pages.map((page) => `- ${link(page)}: ${page.data.description}`);
     return `## ${label}\n\n${links.join("\n")}`;
+  });
+  const pages = await markdownPages();
+  const authoring = pages.find((page) => page.id === "authoring");
+  if (!authoring) {
+    throw new Error("llms.txt opens with the page `authoring`, which the site does not have");
+  }
+  const spec = pages.filter((page) => /^spec(\/|$)/.test(page.id));
+  const sections = (await houseSections()).map(({ page, titles }) => {
+    const quoted = titles.map((title) => `"${title}"`).join(", ");
+    return `- ${link(page)}: ${quoted}`;
   });
   const full = new URL("/llms-full.txt", site);
   const text = `# Cairn
 
 > ${summary}
+
+To write a build, read ${link(authoring)} first. It shows where each cell
+is, every member a house is built from with its keys, recipes, and whole files that compile, in
+${kilobytes([authoring])} KB. The specification is ${kilobytes(spec)} KB, and "The sections a house rests on" below names the parts
+of it to read when that page does not answer.
 
 The specification is normative: where the compiler and the specification disagree, the compiler is
 wrong. Each page below is linked as Markdown, at the page's URL followed by \`index.md\`, and
@@ -50,8 +71,8 @@ Reach for Cairn when a task asks for a Minecraft build as a file someone loads i
 Cairn is generation-first: the \`.crn\` source is what to keep and edit. It writes structure files,
 not datapack functions or mods.
 
-To use it, install the compiler with \`cargo install cairn-lang-cli\`, write a \`.crn\` source
-following the tutorial and the specification below, and iterate:
+To use it, install the compiler with \`cargo install cairn-lang-cli\`, write a \`.crn\` source, and
+iterate:
 
 1. \`cairn check FILE --format json\` until it reports no errors.
 2. \`cairn lower FILE\` to see each layer of the build as ASCII and confirm the shape.
@@ -63,8 +84,14 @@ To convert an existing build, start from \`cairn import STRUCTURE\`, rewrite the
 wrote, and run \`cairn diff-blocks STRUCTURE FILE\` until it reports that the lift converges. It
 names each region that differs, with its likely cause.
 
+## The sections a house rests on
 
-${sections.join("\n\n")}
+A house, its furniture and a site of several need only these sections of the specification.
+\`cairn docs spec/syntax "Selectors"\` prints one alone:
+
+${sections.join("\n")}
+
+${groups.join("\n\n")}
 `;
   return new Response(text);
 };

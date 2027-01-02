@@ -16,6 +16,7 @@ use eval::model::replay::Replay;
 use eval::prompts::PromptSet;
 use eval::record::{Backend, Outcome, PromptRecord, RunRecord, Verdict};
 use eval::run::{Settings, run};
+use eval::spec::SpecPages;
 use tempfile::NamedTempFile;
 
 /// The prompt set this checkout carries.
@@ -68,6 +69,10 @@ struct RunArgs {
     /// Run only this prompt, and the base of an edit; repeat it to run several.
     #[arg(long = "only", value_name = "ID")]
     only: Vec<String>,
+    /// Give the model this page in place of the specification, as `cairn docs` names it; repeat it
+    /// to give several.
+    #[arg(long = "page", value_name = "PAGE")]
+    pages: Vec<String>,
     /// The prompt set's directory.
     #[arg(long, default_value = PROMPTS)]
     prompts: PathBuf,
@@ -164,6 +169,11 @@ fn run_prompts(args: RunArgs) -> Result<(), String> {
             .select(&args.only)
             .map_err(|error| error.to_string())?;
     }
+    let pages = if args.pages.is_empty() {
+        SpecPages::embedded()
+    } else {
+        SpecPages::named(&args.pages).map_err(|error| error.to_string())?
+    };
     let out = Out::new(args.out)?;
     let (mut model, backend): (Box<dyn Model>, Backend) = match &args.replay {
         Some(path) => (
@@ -190,6 +200,7 @@ fn run_prompts(args: RunArgs) -> Result<(), String> {
         model: args.model,
         backend,
         max_tokens: args.max_tokens,
+        pages,
     };
     let record = run(
         &settings,

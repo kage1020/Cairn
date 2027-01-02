@@ -1,5 +1,6 @@
 ---
 title: "1. Purpose and Scope"
+description: What Cairn is for, why it puts generating a build before reading one back, and what it leaves out on purpose.
 ---
 
 ## 1.1 Purpose

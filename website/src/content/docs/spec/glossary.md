@@ -1,5 +1,6 @@
 ---
 title: "Glossary"
+description: The specification's terms, each with the section that defines it.
 ---
 
 Defined terms used throughout the specification. Where a term is defined in detail in a chapter,

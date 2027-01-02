@@ -1,5 +1,6 @@
 ---
 title: "15. Open Issues"
+description: What the specification has settled about once open questions, and what is still open.
 ---
 
 ## 15.1 Choices to settle at implementation time

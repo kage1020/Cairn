@@ -289,6 +289,7 @@ cairn install village/*.nbt --lock village.crn.lock --world ~/.minecraft/saves/M
 
 | したいこと | 読む場所 |
 |---|---|
+| このチュートリアルにない家を書く | [自分の家を書く](/ja/authoring/)。すべてのメンバーとそのキー、階、部屋、家具、明かりのレシピがあります |
 | 全体を書き直さずに一部だけ変える | [編集モデル §9.2](/ja/spec/components-editing-sites#92-編集モデル)。例: `edit window[class=vent] set y=2` |
 | ファイルがどの Minecraft バージョンで動くかを知る | [バージョンとエディション §10.5](/ja/spec/versioning-editions#105-どのバージョン向けかの答えは-3-つある)。`cairn info` が報告する内容 |
 | 既存の schematic を Cairn に取り込む | [エコシステム連携 §12.2](/ja/spec/ecosystem-interop/#122-逆方向の変換-コンパイラは写し取りllm-がリフトする)。`cairn import` が生のメンバーとして書き出し、LLM がそれを壁や窓やテーマへリフトしたものを `cairn diff-blocks` が確かめる |

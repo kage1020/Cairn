@@ -30,6 +30,8 @@ pub struct Settings {
     pub backend: Backend,
     /// The `max_tokens` every request carries.
     pub max_tokens: u32,
+    /// The pages the system prompt carries.
+    pub pages: SpecPages,
 }
 
 /// Why a run could not start.
@@ -290,14 +292,13 @@ pub fn run(
     compiler: &Compiler,
     progress: &mut dyn FnMut(&PromptRecord),
 ) -> Result<RunRecord, RunError> {
-    let pages = SpecPages::embedded();
     let scratch = tempfile::tempdir().map_err(RunError::Scratch)?;
     compiler.validate(scratch.path())?;
     let compiler_version = compiler.version()?;
     let mut runner = Runner {
         model,
         compiler,
-        system: conversation::system(&pages),
+        system: conversation::system(&settings.pages),
         scratch: scratch.path(),
     };
     let mut records = BTreeMap::new();
@@ -314,7 +315,7 @@ pub fn run(
         target: target.version,
         max_tokens: settings.max_tokens,
         prompt_set: prompt_set_hash(prompts),
-        spec_pages: pages.hash(),
+        spec_pages: settings.pages.hash(),
         metrics: metrics::summarize(&prompts_run),
         prompts: prompts_run,
         stopped,

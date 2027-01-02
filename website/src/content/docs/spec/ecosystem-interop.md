@@ -1,5 +1,6 @@
 ---
 title: "12. Ecosystem Interop and Reverse Conversion"
+description: The structure files Cairn writes and reads, importing a schematic as raw members, and comparing it with a source.
 ---
 
 ## 12.1 Forward direction

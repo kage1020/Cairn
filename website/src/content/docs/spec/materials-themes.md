@@ -1,5 +1,6 @@
 ---
 title: "7. Materials and Themes"
+description: Themes, slots and selector rows, the material tokens, and naming a raw block.
 ---
 
 ## 7.1 Slots as dependency injection

@@ -41,6 +41,7 @@ See [Purpose and Scope](/spec/overview/) for the normative wording.
 |---|---|
 | [Install](/install/) | The `cairn` command on Windows, macOS and Linux, and editor support. |
 | [Tutorial](/tutorial/) | A walk from one cottage to a village, one idea at a time. |
+| [Write your own house](/authoring/) | Every member with its keys, and recipes for storeys, rooms, furniture and lights, on one page. |
 | [Put it in your world](/worlds/) | From the structure file to a standing house, on Java and on Bedrock. |
 | [Examples](/examples/) | Whole builds to read and change, and small files that cover one member each. |
 | [Specification](/spec/) | Fifteen chapters, plus the compatibility tiers and a cross-cutting glossary. |

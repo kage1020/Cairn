@@ -28,6 +28,11 @@ export const sidebar = [
         slug: "tutorial",
       },
       {
+        label: "Write your own house",
+        translations: { ja: "自分の家を書く" },
+        slug: "authoring",
+      },
+      {
         label: "Put it in your world",
         translations: { ja: "ワールドに置く" },
         slug: "worlds",

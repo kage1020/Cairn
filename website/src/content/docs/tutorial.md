@@ -371,6 +371,7 @@ Read on: [Components, Editing, and Multi-building](/spec/components-editing-site
 
 | If you want to… | Read |
 |---|---|
+| Write a house that is not in this tutorial | [Write your own house](/authoring/), which has every member with its keys, and recipes for storeys, rooms, furniture and lights |
 | Change part of a build without rewriting it | [Editing model §9.2](/spec/components-editing-sites#92-editing-model), as in `edit window[class=vent] set y=2` |
 | Know which Minecraft versions a file works on | [Versioning and Editions §10.5](/spec/versioning-editions#105-which-version-is-it-for-has-three-answers), the `cairn info` report |
 | Bring an existing schematic into Cairn | [Ecosystem Interop §12.2](/spec/ecosystem-interop/#122-reverse-direction-the-compiler-transliterates-an-llm-lifts): `cairn import` writes it as raw members, and `cairn diff-blocks` checks the walls, windows and themes an LLM lifts them into |
