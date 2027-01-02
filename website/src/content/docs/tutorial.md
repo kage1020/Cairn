@@ -193,7 +193,8 @@ cells they share the wall there, so overlap them by two rows for one room.
 
 **A box may stand on another.** `at=0,6,1` puts the lookout on row 6, on top of the tower's walls,
 where it has windows and a roof of its own. A box smaller than the one below it is set back from it,
-and a larger one juts out over it.
+and a larger one juts out over it. Started on a lower row, inside the tower, it would keep its own
+walls too.
 
 Read on: [Compilation Model](/spec/compilation/#a-level-on-its-own-footprint).
 

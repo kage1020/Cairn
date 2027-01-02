@@ -69,11 +69,7 @@ pub(super) fn fill_roof(
             Some((cell, drawn, block))
         })
         .collect();
-    if kept.is_empty()
-        && cells
-            .iter()
-            .any(|&(cell, _)| !ctx.hulls.keeps_roof(ctx.index, cell))
-    {
+    if kept.is_empty() && !cells.is_empty() {
         diagnostics.push(nothing_left(member));
         return;
     }
@@ -102,12 +98,9 @@ pub(super) fn fill_roof(
 fn nothing_left(member: &Member) -> Diagnostic {
     diag_invalid_member(
         member,
-        "none of this roof is built: the rooms, walls and floors of the body's other levels take \
-         every cell it draws"
+        "none of this roof is built: the rooms, walls, floors and roofs of the body's other \
+         levels take every cell it draws"
             .to_owned(),
-        vec![
-            "remove it, or give it an `overhang=` that reaches past the walls that stand on it"
-                .to_owned(),
-        ],
+        vec!["remove it, or give it an `overhang=` that reaches past them".to_owned()],
     )
 }

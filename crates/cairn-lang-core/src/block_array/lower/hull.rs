@@ -131,16 +131,15 @@ impl Hull {
         if closed_to < self.seat {
             return ceiling();
         }
-        let stood_on_by = |builds: fn(&Self) -> bool| {
-            let mut above = others.iter().filter(|other| other.stands_on(self, column));
-            above
-                .any(|other| builds(other))
-                .then(|| self.seat.saturating_add(1))
+        let stood_on_by = |lowest: fn(&Self) -> Option<u32>| {
+            let above = others.iter().filter(|other| other.stands_on(self, column));
+            let row = above.filter_map(|other| lowest(other)).min()?;
+            Some(row.min(self.seat.saturating_add(1)))
         };
-        stood_on_by(|above| !above.courses.is_empty())
+        stood_on_by(|above| above.courses.lowest())
             .or_else(|| self.undersides.get(&column).copied())
             .or_else(ceiling)
-            .or_else(|| stood_on_by(|above| !above.floors.is_empty()))
+            .or_else(|| stood_on_by(|above| above.floors.first().copied()))
     }
 
     /// Whether its walls reach `cell` with no other section there.
