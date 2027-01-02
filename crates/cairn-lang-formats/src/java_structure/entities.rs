@@ -2,7 +2,7 @@
 //! and its `nbt`, in the shape the target's `DataVersion` reads (`spec/entities` "Two tiers").
 
 use cairn_lang_core::block_array::{
-    AtCell, Billboard, BlockArray, Compass, Entity, EntityData, Face, Item, Trade,
+    AtCell, Billboard, BlockArray, Compass, Entity, EntityData, Face, Item, Trade, hanging_point,
 };
 use cairn_lang_nbt::check_java_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
@@ -66,7 +66,7 @@ fn entity_entry(
         *slot = i32::try_from(value)
             .map_err(|_| JavaStructureError::DimensionOverflow { axis, value })?;
     }
-    let (px, py, pz) = entity.pos;
+    let (px, py, pz) = loading_point(entity);
     let mut entry = Compound::new();
     entry.insert(
         "pos",
@@ -78,6 +78,17 @@ fn entity_entry(
     entry.insert("blockPos", Tag::List(List::of_ints(cell)));
     entry.insert("nbt", Tag::Compound(nbt));
     Ok(entry)
+}
+
+/// The `pos` that loads `entity` where it stands.
+///
+/// The game hangs a loaded painting by the cell its `pos` lies in, and the middle of an even side
+/// lies in the next cell.
+fn loading_point(entity: &Entity) -> (f64, f64, f64) {
+    match &entity.data {
+        EntityData::Painting { facing, .. } => hanging_point(entity.block_pos, facing.face()),
+        _ => entity.pos,
+    }
 }
 
 /// What the game saves of `entity` beside its place, which the structure's placement sets.

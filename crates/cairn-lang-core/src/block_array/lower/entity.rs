@@ -21,10 +21,6 @@ use super::fixture::{Fixture, Refusal, fixture_spot};
 use super::members::StructCtx;
 use super::stand::{Stand, compass_facing, stand_of, triple_spot};
 
-/// How far a hanging entity's point sits from its cell's middle toward the face it hangs on, in
-/// blocks: the game's own inset, 15/32.
-const HANGING_INSET: f64 = 0.468_75;
-
 /// How an entity keeps its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Hold {
@@ -220,17 +216,6 @@ pub(super) fn spot(
 /// The middle of `cell`'s floor, where a standing entity stands.
 pub(super) fn standing_point((x, y, z): (u32, u32, u32)) -> (f64, f64, f64) {
     (f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5)
-}
-
-/// The point of `cell` a hanging entity facing `facing` hangs by: its middle, moved toward the
-/// face behind it.
-pub(super) fn hanging_point((x, y, z): (u32, u32, u32), facing: Face) -> (f64, f64, f64) {
-    let (dx, dy, dz) = facing.step();
-    (
-        f64::from(x) + 0.5 - f64::from(dx) * HANGING_INSET,
-        f64::from(y) + 0.5 - f64::from(dy) * HANGING_INSET,
-        f64::from(z) + 0.5 - f64::from(dz) * HANGING_INSET,
-    )
 }
 
 /// Declare and place a one-cell entity of `id` holding `data` where `placed` says, at `pos`.
