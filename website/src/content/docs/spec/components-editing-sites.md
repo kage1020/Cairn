@@ -537,7 +537,8 @@ The strip's row is its plane, and every cell a placement of its site takes up on
 the way. On a row from its ground row to its top, a placement takes up every cell of its `size=`
 footprint, the room inside its walls as much as the walls, so a strip neither crosses a room nor
 runs in at a window. Outside the footprint, a placement the walkway does not join takes up the rest
-of its box too, the overhang ring under its eaves, since its file writes air there. One of the two
+of its box too, the overhang ring under its eaves, where its file writes air above the ground row,
+and a strip keeps the same distance on every row. One of the two
 it joins takes up only the blocks it builds in that ring, such as an eave, and leaves the rest open,
 since its own ports stand there. A placement whose top is below the row takes up none of it, so a
 strip can bridge over a lower building. When the L would cross a taken cell, the compiler searches

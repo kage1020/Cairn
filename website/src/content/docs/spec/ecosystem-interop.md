@@ -32,7 +32,9 @@ the void in its palette and the compound as given. A `.mcstructure` holds `-1` t
 layer and lists no `minecraft:structure_void` in its palette. A `.litematic` and a `.schem` have no
 such cell, so they write the block, which Litematica and, from 7.3.0, WorldEdit leave out when they
 paste. A walkway's array holds one in each cell of its box that its strip does not lay
-([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), and a struct's or a placement's
+in each cell its base row leaves to the ground under its eaves ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)).
 
 ### 12.1.1 Litematica
 

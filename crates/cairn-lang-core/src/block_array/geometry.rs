@@ -71,6 +71,11 @@ impl Bbox {
         }
     }
 
+    /// Whether `cell` is one of the box's.
+    pub(crate) fn contains(self, cell: (u32, u32, u32)) -> bool {
+        self.including(cell) == self
+    }
+
     /// The box with `a` and `b` as two of its opposite corners, in either order.
     #[must_use]
     pub fn spanning(a: (u32, u32, u32), b: (u32, u32, u32)) -> Self {

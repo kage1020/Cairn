@@ -16,7 +16,7 @@ block-array IR をシリアライズすると、`.nbt` / `.litematic` / `.schem`
 
 形式で変わるのはファイルだけです。block array は同じで、ロックファイルはどの形式で書き出してもバイト単位で同じです。成果物は同じ規則で名付けて同じ検査で拒否し、`litematic` ではこの検査が、大文字と小文字を区別せずに比べて名前が同じ struct と site、または 2 つの site も捕らえます。Bedrock の構造形式は 1 つだけなので、`--edition bedrock` と一緒に `--structure-format` を指定すると使い方の誤り (終了コード 2) になり、ソースを読む前に拒否します。
 
-block array のうち `minecraft:structure_void` を持つセルは、ゲームがストラクチャーヴォイドを読むとおり、ファイルを置いたときにワールドにあるものをそのまま残すセルです。`.nbt` は、ゲームのストラクチャーブロックが保存するのと同じく、そのセルを `blocks` に挙げず、パレットにも `minecraft:structure_void` を挙げません。ただし `raw_block` の `nbt=` がそのセルにブロックエンティティを与えるときは、そのセルを挙げ、パレットにストラクチャーヴォイドを入れ、コンパウンドを与えられたとおりに書きます。`.mcstructure` は最初のレイヤーのそのセルに `-1` を入れ、パレットに `minecraft:structure_void` を挙げません。`.litematic` と `.schem` にはそのようなセルがないので、ブロックとして書き、Litematica と、7.3.0 以降の WorldEdit は貼り付けるときにそれを除きます。通路の配列は、箱のうち帯を敷かない各セルにこれを持ちます ([§9.3.5](/ja/spec/components-editing-sites/#935-ポートと-connect))。
+block array のうち `minecraft:structure_void` を持つセルは、ゲームがストラクチャーヴォイドを読むとおり、ファイルを置いたときにワールドにあるものをそのまま残すセルです。`.nbt` は、ゲームのストラクチャーブロックが保存するのと同じく、そのセルを `blocks` に挙げず、パレットにも `minecraft:structure_void` を挙げません。ただし `raw_block` の `nbt=` がそのセルにブロックエンティティを与えるときは、そのセルを挙げ、パレットにストラクチャーヴォイドを入れ、コンパウンドを与えられたとおりに書きます。`.mcstructure` は最初のレイヤーのそのセルに `-1` を入れ、パレットに `minecraft:structure_void` を挙げません。`.litematic` と `.schem` にはそのようなセルがないので、ブロックとして書き、Litematica と、7.3.0 以降の WorldEdit は貼り付けるときにそれを除きます。通路の配列は、箱のうち帯を敷かない各セルにこれを持ち ([§9.3.5](/ja/spec/components-editing-sites/#935-ポートと-connect))、struct と配置の配列は、軒下の地面に残す基準面の段の各セルにこれを持ちます ([コンパイルモデル §4.7](/ja/spec/compilation/#47-level-によるまとまりと体積の導出))。
 
 ### 12.1.1 Litematica
 

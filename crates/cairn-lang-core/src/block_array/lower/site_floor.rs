@@ -83,9 +83,9 @@ impl FloorOwner {
 pub(super) enum Holding {
     /// A block, as an index into its palette.
     Block(PaletteIndex),
-    /// Air inside its footprint.
+    /// No block, inside its footprint.
     Room,
-    /// Air in the overhang ring round its footprint, where its own ports stand.
+    /// No block, in the overhang ring round its footprint, where its own ports stand.
     Eaves,
 }
 
@@ -144,10 +144,14 @@ pub(super) fn collect_floor_cells(
                     );
                     continue;
                 };
-                let holds = match ba.voxels[i] {
-                    PaletteIndex::AIR if encloses(x, z) => Holding::Room,
-                    PaletteIndex::AIR => Holding::Eaves,
-                    voxel => Holding::Block(voxel),
+                let voxel = ba.voxels[i];
+                let state = &ba.palette.entries[usize::from(voxel.0)];
+                let holds = if voxel != PaletteIndex::AIR && !state.is_structure_void() {
+                    Holding::Block(voxel)
+                } else if encloses(x, z) {
+                    Holding::Room
+                } else {
+                    Holding::Eaves
                 };
                 let world = |origin: i32, local: u32| {
                     i32::try_from(local)

@@ -582,7 +582,8 @@ room.crn:7:3:   note: a block laid here powers a block beside the lamp `o`, whic
 The top layer stays clear of what the struct powers, since dust under a powered block reads that
 power. Dust runs there only under a **quiet** cell of the floor row: air or a block that no
 component holds, that power does not move and that gives no power, with no sensor or block that
-gives power, and no Tier 0 part or raw member, beside it or over it. A pad's own dust may also run
+gives power, and no Tier 0 part or raw member, beside it or over it. A cell the file leaves as the
+world has it reads as air. A pad's own dust may also run
 under a cell its own sensor is the only one to power. A riser's upper torch hangs on a block its
 lower torch powers, and that block stands only under a cell that holds no component, no block that
 power moves and no block that gives power.

@@ -116,6 +116,7 @@ fn pruning_keeps_air_at_slot_zero_and_leaves_the_survivors_in_order() {
             "minecraft:cobblestone",
             "minecraft:oak_planks",
             "minecraft:oak_pressure_plate",
+            "minecraft:structure_void",
         ],
     );
 }

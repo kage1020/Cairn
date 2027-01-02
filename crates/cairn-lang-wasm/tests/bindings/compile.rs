@@ -379,6 +379,7 @@ fn a_laid_circuit_is_written_with_the_structure_it_is_built_in() {
                 "minecraft:redstone_wire",
                 "minecraft:repeater",
                 "minecraft:stone",
+                "minecraft:structure_void",
             ],
         ),
         (
@@ -390,6 +391,7 @@ fn a_laid_circuit_is_written_with_the_structure_it_is_built_in() {
                 "minecraft:redstone_torch",
                 "minecraft:redstone_wire",
                 "minecraft:stone",
+                "minecraft:structure_void",
                 "minecraft:unlit_redstone_torch",
                 "minecraft:unpowered_repeater",
                 "minecraft:wooden_door",

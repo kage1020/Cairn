@@ -2047,8 +2047,8 @@ fn roof_overhang_extends_xz_dims_and_shifts_walls() {
     assert_eq!(ba.dims.z, 9);
     assert_eq!(block_id(ba, 1, 0, 1), "minecraft:oak_planks");
     assert_eq!(block_id(ba, 9, 0, 7), "minecraft:oak_planks");
-    assert_eq!(block_id(ba, 0, 0, 0), BlockState::AIR_ID);
-    assert_eq!(block_id(ba, 10, 0, 8), BlockState::AIR_ID);
+    assert_eq!(block_id(ba, 0, 0, 0), BlockState::STRUCTURE_VOID_ID);
+    assert_eq!(block_id(ba, 10, 0, 8), BlockState::STRUCTURE_VOID_ID);
     assert_eq!(block_id(ba, 1, 1, 1), "minecraft:cobblestone");
     assert_eq!(block_id(ba, 0, 1, 0), BlockState::AIR_ID);
 }

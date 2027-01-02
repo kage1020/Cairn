@@ -25,9 +25,7 @@ one part of the language to a file, and the [Tutorial](/tutorial/) walks through
 A build with a circuit keeps it in the layers under its floor, so its structure starts that many
 blocks under the floor. The comment at the top of each says how far down to place it.
 `farmstead.crn` is a `site`: it writes a structure for each building and each walkway, and its
-lockfile lists the origin of each. Place a site's buildings before its walkways: where a roof
-overhangs, a path ends under the eaves of the building it reaches, and that building's file writes
-air there.
+lockfile lists the origin of each.
 
 ## Start here
 

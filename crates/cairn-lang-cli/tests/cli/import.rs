@@ -34,11 +34,22 @@ fn import(args: &[&Path]) -> Run {
 /// `example` compiled for `edition` at `target` into `<tmp>/built`, and the artifact `name`.
 fn built(example: &str, edition: &str, target: &str, name: &str) -> (tempfile::TempDir, PathBuf) {
     let (tmp, src) = example_in_tempdir(example);
-    let out = tmp.path().join("built");
-    let run = Run::from(compile(&src, edition, target, &out, None));
-    assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
-    let artifact = out.join(name);
+    let artifact = compiled(&tmp, &src, edition, target, name);
     (tmp, artifact)
+}
+
+/// The artifact `name` of `src` compiled for `edition` at `target` into `<tmp>/built`.
+fn compiled(
+    tmp: &tempfile::TempDir,
+    src: &Path,
+    edition: &str,
+    target: &str,
+    name: &str,
+) -> PathBuf {
+    let out = tmp.path().join("built");
+    let run = Run::from(compile(src, edition, target, &out, None));
+    assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
+    out.join(name)
 }
 
 /// The note that closes a successful import.
@@ -51,7 +62,7 @@ fn stamped(edition: &str, target: &str, reason: &str, written: &Path) -> String 
 }
 
 #[test]
-fn an_imported_example_compiles_back_to_the_very_file_it_came_from_on_each_edition() {
+fn an_import_that_loses_no_cell_compiles_back_to_the_very_file_it_came_from_on_each_edition() {
     for (edition, target, file, reason) in [
         (
             "java",
@@ -66,7 +77,11 @@ fn an_imported_example_compiles_back_to_the_very_file_it_came_from_on_each_editi
             "a shipped target that saves that block version",
         ),
     ] {
-        let (tmp, artifact) = built("cottage.crn", edition, target, file);
+        let (tmp, src) = example_in_tempdir("cottage.crn");
+        let source = fs::read_to_string(&src).expect("the example reads");
+        // The ring an overhang adds is left as the world has it, which an import loses.
+        fs::write(&src, source.replace(" overhang=1", "")).expect("write the variant");
+        let artifact = compiled(&tmp, &src, edition, target, file);
         let run = import(&[&artifact]);
         let written = artifact.with_file_name("cottage.raw.crn");
         assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
@@ -103,6 +118,9 @@ fn a_block_entity_no_raw_member_carries_is_warned_of_and_out_makes_its_directory
              warning[W_SEMANTIC_LOSS]: `crossbar`: 1 block entity is not written, since an \
              import writes no block entity data, such as a chest's contents or a command \
              block's command: 1 `minecraft:comparator`\n\
+             warning[W_SEMANTIC_LOSS]: `crossbar`: 47 cells hold a structure void, which a \
+             placement leaves as the world has it, and the import writes air there, which a \
+             placement clears\n\
              {}\n",
             stamped(
                 "java",

@@ -263,6 +263,14 @@ Each term counts only the members that will paint:
   origin lowered by as many ([Redstone §14.5](/spec/redstone/#145-place-and-route)), and `0`
   otherwise.
 
+**A cell no member builds in holds air**, which placing the file writes into the world, so a room is
+cleared of whatever stood there. The ring `overhang` adds round the footprint is the exception on the
+base plane's row: a cell of it that no member builds in, neither a block nor an entity, holds
+`minecraft:structure_void` and stays as the world has it. So a build whose floor is level with the
+ground digs no trench round itself, and keeps the path that leads to its door. The ring's rows above
+hold air, and so do the layers under the base plane, where the circuit counts on it
+([Redstone §14.5](/spec/redstone/#145-place-and-route)).
+
 Members inside a `level` count in each, at their offset: `walls height=3` written directly gives
 `Dims.y = 4`, and the same walls under `level y=5` give `Dims.y = 9` (`1 + 5 + 3`).
 
@@ -340,8 +348,9 @@ makes the order independent of how a state literal happens to spell its properti
 `@oak_stairs[half=top,facing=north]` and `@oak_stairs[facing=north,half=top]` name one block, and
 which of them a theme wrote first must not move a slot.
 
-"The blocks that body contains" has two exceptions. Slot `0` is one: air holds it whatever happens,
-so a fully paved volume still carries the entry. A slot that was never painted at all is the other,
+"The blocks that body contains" counts the structure void of a cell left as the world has it
+([§4.7](#47-level-grouping-and-volume-derivation)), and has two exceptions. Slot `0` is one: air
+holds it whatever happens, so a fully paved volume still carries the entry. A slot that was never painted at all is the other,
 and it is kept on purpose. Dropping it would delete the only evidence a released build carries that
 a generator interned a material for geometry it does not emit.
 

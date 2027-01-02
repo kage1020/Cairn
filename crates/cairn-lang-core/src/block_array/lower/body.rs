@@ -149,7 +149,8 @@ pub(super) fn lower_body_to_block_array<'a>(
         paint_set: flattened.iter().map(|&(_, member)| member).collect(),
         defaulted: RefCell::default(),
     };
-    let (canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
+    let (mut canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
+    canvas.leave_ground(overhang, &mut palette);
     let stand_in = palette.stand_in();
     // Before anything reads the grid: a voxel painted after the palette filled holds air.
     let mut palette = match palette.into_palette() {

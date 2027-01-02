@@ -324,3 +324,21 @@ fn two_blocks_no_table_settles_are_read_apart() {
     assert_eq!(blocks("mud", "sea_lantern"), []);
     assert_eq!(blocks("mud", "mud"), [Face::North, Face::West]);
 }
+
+#[test]
+fn a_cell_left_as_the_world_has_it_is_read_as_air() {
+    let beside = |north: Option<&'static str>| {
+        let blocks: Vec<_> = north
+            .into_iter()
+            .map(|id| ((1, 1, 0), id))
+            .chain([
+                ((1, 0, 0), "redstone_wire"),
+                ((0, 1, 1), "stone"),
+                ((0, 0, 1), "redstone_wire"),
+            ])
+            .collect();
+        pointed(&blocks)
+    };
+    assert_eq!(beside(None), [Face::North, Face::South]);
+    assert_eq!(beside(Some("structure_void")), beside(None));
+}
