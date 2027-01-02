@@ -540,7 +540,7 @@ fn a_lock_that_cannot_be_staged_throws_away_the_artifacts_staged_before_it() {
 
     let code = write_artifacts_and_lock(&prepared, "", &block_ir, Edition::Java, &target, &lock);
 
-    assert_eq!(code, ExitCode::from(1));
+    assert_eq!(code, Err(ExitCode::from(1)));
     let left: Vec<_> = std::fs::read_dir(out.path())
         .expect("list `--out`")
         .map(|entry| entry.expect("an entry").file_name())

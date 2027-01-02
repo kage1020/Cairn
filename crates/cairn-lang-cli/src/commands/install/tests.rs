@@ -10,7 +10,7 @@ fn a_failed_write_removes_the_folders_it_made() {
     fs::write(dir.path().join("file"), b"").expect("write");
     let namespace = Namespace::new(DEFAULT_NAMESPACE).expect("valid");
     let plan = |name: &str, target: PathBuf| Planned {
-        id: StructureId::new(&namespace, name).expect("valid"),
+        entry: Entry::Structure(StructureId::new(&namespace, name).expect("valid")),
         bytes: b"structure".to_vec(),
         target,
         replacing: false,

@@ -5,8 +5,8 @@
 //! Java `.nbt`, `.litematic` and `.schem` and Bedrock `.mcstructure` writers for the block-array
 //! IR, a reader of each, the import that writes what a reader read as raw members, the registry
 //! packs and portability reports they rely on, the build a front end runs over a source, the
-//! `cairn info` report and `cairn diff-blocks` run built on it, and the Java world a structure file
-//! is installed into.
+//! `cairn info` report and `cairn diff-blocks` run built on it, where each file of a site is
+//! placed, and the Java world a structure file is installed into.
 
 pub mod bedrock_state;
 pub mod bedrock_structure;
@@ -28,6 +28,7 @@ pub mod registry;
 pub mod schem;
 pub mod shell;
 mod site_frame;
+pub mod site_layout;
 pub mod target;
 mod unspelled;
 mod villager;
@@ -73,9 +74,11 @@ pub use schem::{
     Schem, SchemError, SchemFile, SchemReadError, SpongeSchematic, prepare_schem, read_schem,
     schem_files,
 };
+pub use site_layout::{SiteLayout, SitePart, relative_coordinates, site_layouts};
 pub use volume::{BlockVolume, MAX_HELD_NBT, StoredBlockEntity, VolumeError};
 pub use world::{
-    CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, MissingLists, Namespace,
-    StructureFileError, StructureId, StructureIdError, StructureList, WorldVersion, read_level_dat,
-    read_structure_data_version, recompile_target, worlds_in,
+    CrossVersion, DATA_PACK, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, MissingLists,
+    Namespace, StructureFileError, StructureId, StructureIdError, StructureList, WorldVersion,
+    data_pack_meta, function_file, place_template, read_level_dat, read_structure_data_version,
+    read_structure_size, recompile_target, site_function, worlds_in,
 };

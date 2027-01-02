@@ -82,6 +82,15 @@ The name is the file's name without `.nbt`, or `--name` for a single file, and m
 
 Either refusal names the `--target` to recompile at, where one fits: a world older than every target is opened in a newer release first, and a structure no target is closer to the world than goes in with `--allow-cross-version` alone. A file already at an id's path is refused, `E_STRUCTURE_EXISTS`, unless `--replace` is given, and a folder there, or a file at the path with `.tmp` or `.bak` added, which the install writes through, is refused even with it. A path the world cannot take, such as one through a file where a folder goes, is `E_WORLD_UNWRITABLE`. Every file is checked before any is written and they are written together, so a run that refuses one installs none; `--dry-run` checks the same and prints where each file would go. Only Java worlds are installed into: a Bedrock world, or a `.mcstructure`, is `E_INSTALL_EDITION_UNSUPPORTED`. A world open in the game keeps each structure it has looked up until `/reload`.
 
+A `site` is written as one file per building and per walkway, and `cairn compile` ends with the command that places each of them from one spot, `/place template` on Java and `/structure load` on Bedrock ([components-editing-sites "Placing a site"](https://cairn.kage1020.com/spec/components-editing-sites/)). With `--lock`, `cairn install` also writes those commands as a function in the data pack `cairn` of the world ([versioning-editions "Installing a site"](https://cairn.kage1020.com/spec/versioning-editions/#installing-a-site)):
+
+```sh
+cairn compile village.crn --edition java --target 1.21.4 --out village
+cairn install village/*.nbt --lock village.crn.lock --world ~/.minecraft/saves/MyWorld   # then /reload and /function minecraft:hamlet
+```
+
+Every file of the site has to be given, at the size the lock records, `E_SITE_FILE_MISMATCH`, and a lock that cannot be read is `E_LOCK_UNREADABLE`.
+
 ## `cairn docs`
 
 Every Markdown page of [the documentation site](https://cairn.kage1020.com/), the specification among them, is compiled into the binary by [`cairn-lang-docs`](../../website/rust/README.md), so `cairn docs` shows the pages of the release that is running, with no network. A page is named by the path the site serves it at or by its file (`spec/index`, `spec/lint.md`), so a link to any page it lists can be passed as written, `index.md` and fragment included:

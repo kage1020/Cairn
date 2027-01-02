@@ -24,7 +24,7 @@ fn long_help_states_each_subcommands_exit_codes() {
         ("import", "and 2 when the file cannot be located"),
         (
             "install",
-            "and 2 when the world's `level.dat` or a structure file cannot be located",
+            "and 2 when the world's `level.dat`, a structure file or the lockfile cannot be located",
         ),
         ("synth", "with exit 2, before the file is read"),
         (

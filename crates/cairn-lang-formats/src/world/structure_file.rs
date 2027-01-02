@@ -4,7 +4,7 @@ use std::fmt;
 use std::io::Read;
 
 use cairn_lang_nbt::tag::Tag;
-use cairn_lang_nbt::{NbtReadError, NbtReader};
+use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use super::entries::{self, Body, for_each_entry, open_root};
@@ -135,6 +135,42 @@ pub fn read_structure_data_version(bytes: &[u8]) -> Result<i32, StructureFileErr
         });
     }
     stamp.data_version.ok_or(StructureFileError::NoDataVersion)
+}
+
+/// The blocks the Java structure file `bytes` spans on each axis, the three integers its root's
+/// `size` holds, or `None` where it holds no such list.
+///
+/// # Errors
+///
+/// [`NbtReadError`], for bytes that are not gzip NBT.
+pub fn read_structure_size(bytes: &[u8]) -> Result<Option<[i32; 3]>, NbtReadError> {
+    let mut nbt = entries::java_gzip(bytes);
+    open_root(&mut nbt)?;
+    let mut size = None;
+    for_each_entry(&mut nbt, |nbt, entry| {
+        if entry.name == "size" {
+            size = match entry.body {
+                Body::List => integers(nbt)?.try_into().ok(),
+                Body::Compound | Body::Value(_) => None,
+            };
+        }
+        Ok(())
+    })?;
+    Ok(size)
+}
+
+/// The first integers of the list `nbt` is in, one past the three a size holds at most.
+fn integers<R: Read>(nbt: &mut NbtReader<R>) -> Result<Vec<i32>, NbtReadError> {
+    let mut held = Vec::new();
+    while held.len() <= 3
+        && let Some(Event::Value {
+            tag: Tag::Int(value),
+            ..
+        }) = nbt.next_event()?
+    {
+        held.push(value);
+    }
+    Ok(held)
 }
 
 /// The keys of the root lists a structure has: `size`, `blocks`, and `palette` or `palettes`.
