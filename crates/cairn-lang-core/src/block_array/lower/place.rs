@@ -509,7 +509,7 @@ impl<'a> Placing<'a> {
             .flat_map(|(_, cells)| cells)
             .find_map(|&cell| canvas.opening_at(cell))
             .and_then(|index| self.ctx.paint_set.get(index as usize));
-        let Some(opening) = opening else {
+        let Some(&(_, opening)) = opening else {
             return Ok(());
         };
         let keyword = opening.role.keyword();

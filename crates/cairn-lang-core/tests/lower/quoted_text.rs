@@ -122,7 +122,7 @@ fn a_value_of_the_wrong_kind_is_quoted_with_its_string_escaped() {
     for (line, primary) in [
         (
             "door side=\"fr\u{1b}[2J\" at=center",
-            "`side=` must be one of front, back, left, right, not string `\"fr\\u{1b}[2J\"`",
+            "`side=` must name a wall, not string `\"fr\\u{1b}[2J\"`",
         ),
         (
             "lever at={a:\"x\u{202e}\"} offset=1",

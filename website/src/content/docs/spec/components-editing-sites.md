@@ -456,7 +456,9 @@ nothing (`E_UNSUPPORTED_NESTING`). A member that is no `door` or `window` is no 
 naming what that member is, and the member is no candidate beside a door or window carrying the same
 `id=`. A port is where a strip enters a building, through a wall the source opened, and no other
 member opens one: an eave `stair` is a band along the top of a wall, and a roof is reached only by
-climbing, which a walkway does not do.
+climbing, which a walkway does not do. Nor does a strip reach an opening in an inner wall, which has
+the building on both sides of it ([§5.4](/spec/syntax/#54-selectors)): its row is dropped with a
+`W_DEFERRED_MEMBER` whose note names that wall.
 
 **Where a port sits.** One block outside the member's `side=` wall, on the base row of the `level`
 it stands under: `place_origin.1 + N` under `level y=N`, and the placement's ground row
@@ -516,14 +518,14 @@ declared inside a `level` paints its rows, so the cut happens and the port stand
 
 A port that cannot be placed drops its row with a `W_DEFERRED_MEMBER` carrying one note per refused
 endpoint, naming the one rule that endpoint broke: the `side=` or `at=` it was written with, the
-window argument it lacks or wrote in the wrong shape, how far its rectangle runs past the wall,
-which rows the masonry does and does not cover, that the openings pass did not cut it, or that the
-`level` it stands under has a `y=` that does not read. The note points
+inner wall its `side=` names, the window argument it lacks or wrote in the wrong shape, how far its
+rectangle runs past the wall, which rows the masonry does and does not cover, that the openings pass
+did not cut it, or that the `level` it stands under has a `y=` that does not read. The note points
 at the member's line, or for that last rule at the `level`'s line; the `E_UNSUPPORTED_NESTING` on
-the `level`'s members says why its `y=` does not read. When the fault is `side=`, an argument or
-the masonry, that line carries the member's own finding too, worded from the same reading of the
-argument, so the two never disagree about what was written. A port pushed past the coordinate range
-by its `place` has no member line to point at and says so on the row alone.
+the `level`'s members says why its `y=` does not read. When the fault is a `side=` that names no
+wall, an argument or the masonry, that line carries the member's own finding too, worded from the
+same reading of the argument, so the two never disagree about what was written. A port pushed past
+the coordinate range by its `place` has no member line to point at and says so on the row alone.
 
 **How the path runs.** A Manhattan L, x-axis leg then z-axis leg, at the two ports' shared Y. 3D
 path search over staircases and multi-level walkways is out of scope by design. Two ports on

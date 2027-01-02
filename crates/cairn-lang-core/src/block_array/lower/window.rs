@@ -5,12 +5,12 @@ use crate::intent::{BindingKey, Member};
 
 use crate::block_array::args::diag_deferred_member_noted;
 use crate::block_array::geometry::{Declared, outer_face};
-use crate::block_array::openings::{WallSide, wall_local_to_grid};
 use crate::block_array::{Bbox, PaletteIndex};
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::frame::{Cut, Frame};
-use super::members::{StructCtx, bound_block, side_name};
+use super::members::{StructCtx, bound_block};
+use super::opened_wall::OpenedWall;
 use super::opening::{WindowCut, WindowPlan, plan_window, read_shape, read_sym};
 
 /// What an unreadable `sym=` or `shape=` leaves of a window that is not cut.
@@ -86,7 +86,7 @@ fn cut_window(
         .into_iter()
         .map(|(offset, width)| {
             let rect = WindowRect {
-                side: cut.side,
+                wall: cut.wall,
                 offset,
                 y_start: cut.row,
                 width,
@@ -104,17 +104,7 @@ fn cut_window(
 /// What a window's line declares: the rectangles `cut` cuts and its mirror's, anchored at the cell
 /// its `offset=` and `y=` place.
 fn window_declared(ctx: &StructCtx<'_>, cut: &WindowCut) -> Option<Declared> {
-    let grid = |u: u32, y: u32| {
-        wall_local_to_grid(
-            cut.side,
-            u,
-            y,
-            ctx.overhang,
-            ctx.interior_w,
-            ctx.interior_h,
-            ctx.dims,
-        )
-    };
+    let grid = |u: u32, y: u32| cut.wall.cell(u, y, ctx);
     let top = cut.row.saturating_add(cut.height.saturating_sub(1));
     let corners = cut
         .stamps
@@ -131,13 +121,13 @@ fn window_declared(ctx: &StructCtx<'_>, cut: &WindowCut) -> Option<Declared> {
     Some(Declared {
         anchor: grid(anchor_u, anchor_y)?,
         bbox: Bbox::around(corners?)?,
-        host_face: Some(outer_face(cut.side)),
+        host_face: Some(outer_face(cut.wall.seen_as())),
     })
 }
 
 #[derive(Debug, Clone, Copy)]
 struct WindowRect {
-    side: WallSide,
+    wall: OpenedWall,
     offset: u32,
     y_start: u32,
     width: u32,
@@ -149,7 +139,7 @@ struct WindowRect {
 impl WindowRect {
     fn cut(self) -> Cut {
         Cut {
-            side: self.side,
+            wall: self.wall,
             offset: self.offset,
             y_start: self.y_start,
             width: self.width,
@@ -167,23 +157,15 @@ fn paint_window_rect(ctx: &StructCtx<'_>, rect: WindowRect, canvas: &mut MemberC
             }
             let along = rect.offset.saturating_add(du);
             let row = rect.y_start.saturating_add(dv);
-            let Some(cell) = wall_local_to_grid(
-                rect.side,
-                along,
-                row,
-                ctx.overhang,
-                ctx.interior_w,
-                ctx.interior_h,
-                ctx.dims,
-            ) else {
+            let Some(cell) = rect.wall.cell(along, row, ctx) else {
                 // INVARIANT(wall-grid-validated): `plan_window` refused off-wall spans and rows.
                 debug_assert!(
                     false,
                     "window cell u={along} y={row} on the {} wall is outside the wall grid; \
                      `plan_window`'s span check (its first column `+ step*(repeat-1) + size.w \
                      <= wall length`, which also bounds the mirror) / wall-course check stopped \
-                     agreeing with `wall_local_to_grid`",
-                    side_name(rect.side),
+                     agreeing with `OpenedWall::cell`",
+                    rect.wall.name(ctx),
                 );
                 continue;
             };

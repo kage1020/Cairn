@@ -1,6 +1,6 @@
 ---
 title: "チュートリアル"
-description: 1 棟のコテージから始めて、テーマ付きの塔、レッドストーン仕掛けの門番小屋、村へと進みます。
+description: 1 棟のコテージから始めて、テーマ付きの塔、いくつかの部屋に分けた家、レッドストーン仕掛けの門番小屋、村へと進みます。
 ---
 
 [サンプル](/ja/examples/)を 1 つずつ順にたどり、考え方を 1 つずつ紹介します。各節は前の節の内容を前提にしているので、上から順に読んでください。
@@ -89,7 +89,33 @@ struct keep size=11x9
 
 続きは[マテリアルとテーマ](/ja/spec/materials-themes/)と[ブロックステート](/ja/spec/blockstate/)で。
 
-## 3. レッドストーンを信号のグラフとして書く
+## 3. 部屋に分ける
+
+[`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) は、1 つの階を広間、寝室、台所に分けます。
+
+```
+struct bungalow size=13x9
+  floor  mat_slot=floor
+  walls  mat_slot=wall height=4
+  door   id=entry side=front at=center
+
+  fill id=across  from=1,1,4 to=11,4,4 mat_slot=inner
+  fill id=between from=6,1,1 to=6,4,3  mat_slot=inner
+
+  door   id=bedroom side=across offset=2 facing=south
+  window side=between offset=1 y=3 size=1x1 mat_slot=glass
+  arch   id=kitchen from=8,1,4 to=10,3,4 mat_slot=spring
+```
+
+**内壁は、厚みが 1 セルの `fill` です。** `from=` と `to=` は箱の両方の角で、後ろの壁と左の壁が出会う床の角から測った `x,y,z` です。`y=0` は床なので、壁は `y=1` から始めます。`size=13x9` の家の内側は、`x` が 1 から 11、`z` が 1 から 7 です。
+
+**ドアと窓の `side=` には、その壁の `id=` を書きます。** `offset=` は壁の `x` か `z` の小さい側の端から数えます。開口を切り抜き、ドアの向きと蝶番を決めるのは、外側の壁と同じくコンパイラです。ドアを反対側へ開かせたいときは `facing=` で向きを変えます。
+
+**`arch` は開けたままの通り道です。** 両方の角の間の箱を切り抜き、上端を階段ブロックで丸めます。だから台所にドアは要りません。
+
+続きは[構文](/ja/spec/syntax/#54-セレクタ)で。
+
+## 4. レッドストーンを信号のグラフとして書く
 
 ダストやリピーターを置く代わりに、何が何に依存するかを宣言します ([`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn))。
 
@@ -127,7 +153,7 @@ struct gatehouse size=7x5
 
 続きは[レッドストーン](/ja/spec/redstone/)で。
 
-## 4. 複数の建物を並べる
+## 5. 複数の建物を並べる
 
 コテージが 1 棟できたら、あとは使い回すだけです ([`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn))。
 

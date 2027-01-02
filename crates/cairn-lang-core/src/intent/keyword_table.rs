@@ -480,7 +480,15 @@ impl MemberRole {
             Self::Floor => &[],
             Self::Walls => &["height", "to_roof"],
             Self::Fill => &["from", "to", "fluid", "kind"],
-            Self::Door => &["side", "at", "offset", "opened_by", "hinge", "open"],
+            Self::Door => &[
+                "side",
+                "at",
+                "offset",
+                "opened_by",
+                "facing",
+                "hinge",
+                "open",
+            ],
             Self::Window => &[
                 "side", "y", "offset", "size", "sym", "repeat", "step", "shape", "anchor",
             ],
@@ -622,7 +630,7 @@ impl MemberRole {
     pub fn state_arguments(&self) -> &'static [&'static str] {
         match self {
             Self::Stair => &["half", "facing", "shape", "waterlogged"],
-            Self::Door => &["hinge", "open"],
+            Self::Door => &["facing", "hinge", "open"],
             Self::Chest => &["facing", "size", "waterlogged"],
             Self::Beam => &["axis"],
             Self::Trapdoor => &["facing", "half", "open", "waterlogged"],

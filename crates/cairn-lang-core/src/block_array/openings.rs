@@ -41,6 +41,16 @@ impl WallSide {
         }
     }
 
+    /// The wall across the struct from this one.
+    pub(super) const fn opposite(self) -> Self {
+        match self {
+            Self::Front => Self::Back,
+            Self::Back => Self::Front,
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
     /// Unit step `(dx, dz)` from the wall toward the outside of the struct.
     #[must_use]
     pub fn outward_normal(self) -> (i32, i32) {
@@ -439,8 +449,8 @@ impl WindowArgFault {
         match self {
             Self::OffsetMalformed => "write `offset=N`, where `N` is a non-negative integer: the \
                                       window's first column along the wall, counted from 0 at \
-                                      its left end seen from outside, or the column of the cell \
-                                      its `anchor=` names"
+                                      its left end seen from outside or an inner wall's low x \
+                                      or z end, or the column of the cell its `anchor=` names"
                 .to_owned(),
             Self::YAbsent | Self::YMalformed => "write `y=N`, where `N` is a non-negative \
                                                  integer: the window's lowest row, counted up \
@@ -596,6 +606,38 @@ pub(super) fn read_window_args(member: &Member) -> Result<WindowArgs, WindowArgF
     })
 }
 
+/// How a door's line names its column: by an `at=` anchor, or by number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DoorColumn {
+    Left,
+    Center,
+    Right,
+    Offset(u32),
+}
+
+/// The column a door's `at=` or `offset=` names, whatever wall it is on.
+///
+/// # Errors
+///
+/// The [`DoorColumnFault`] when the line names none.
+pub(super) fn written_column(member: &Member) -> Result<DoorColumn, DoorColumnFault> {
+    let Some(written) = member.written("offset") else {
+        return match member.ident_value("at") {
+            Some("center") => Ok(DoorColumn::Center),
+            Some("left") => Ok(DoorColumn::Left),
+            Some("right") => Ok(DoorColumn::Right),
+            _ => Err(DoorColumnFault::At(Written::of_ident(member, "at"))),
+        };
+    };
+    if member.written("at").is_some() {
+        return Err(DoorColumnFault::Both);
+    }
+    member
+        .nonneg_u32("offset")
+        .map(DoorColumn::Offset)
+        .ok_or_else(|| DoorColumnFault::OffsetMalformed(written.value.describe()))
+}
+
 /// Wall-local `u` of the column a door's `at=` anchor or `offset=` names on its `side` wall,
 /// `length` long (`spec/syntax` "Selectors").
 ///
@@ -607,20 +649,12 @@ pub(super) fn door_column(
     side: WallSide,
     length: u32,
 ) -> Result<u32, DoorColumnFault> {
-    let Some(written) = member.written("offset") else {
-        return match member.ident_value("at") {
-            Some("center") => Ok(length / 2),
-            Some("left") => end_column(End::Left, side, length),
-            Some("right") => end_column(End::Right, side, length),
-            _ => Err(DoorColumnFault::At(Written::of_ident(member, "at"))),
-        };
+    let offset = match written_column(member)? {
+        DoorColumn::Left => return end_column(End::Left, side, length),
+        DoorColumn::Center => return Ok(length / 2),
+        DoorColumn::Right => return end_column(End::Right, side, length),
+        DoorColumn::Offset(offset) => offset,
     };
-    if member.written("at").is_some() {
-        return Err(DoorColumnFault::Both);
-    }
-    let offset = member
-        .nonneg_u32("offset")
-        .ok_or_else(|| DoorColumnFault::OffsetMalformed(written.value.describe()))?;
     if offset >= length {
         Err(DoorColumnFault::PastTheWall {
             offset,

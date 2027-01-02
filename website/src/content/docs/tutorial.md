@@ -1,6 +1,6 @@
 ---
 title: "Tutorial"
-description: Build up from a single cottage to a themed tower, a redstone gatehouse, and a village.
+description: Build up from a single cottage to a themed tower, a house of several rooms, a redstone gatehouse, and a village.
 ---
 
 This page walks through the [examples](/examples/), one idea at a time. Read it top to bottom, since
@@ -114,7 +114,39 @@ by default; any blockstate that *can* be intent is overridable".
 Read on: [Materials and Themes](/spec/materials-themes/),
 [Blockstate Model](/spec/blockstate/).
 
-## 3. Redstone as a signal graph
+## 3. Rooms
+
+[`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) splits one floor
+into a hall, a bedroom and a kitchen.
+
+```
+struct bungalow size=13x9
+  floor  mat_slot=floor
+  walls  mat_slot=wall height=4
+  door   id=entry side=front at=center
+
+  fill id=across  from=1,1,4 to=11,4,4 mat_slot=inner
+  fill id=between from=6,1,1 to=6,4,3  mat_slot=inner
+
+  door   id=bedroom side=across offset=2 facing=south
+  window side=between offset=1 y=3 size=1x1 mat_slot=glass
+  arch   id=kitchen from=8,1,4 to=10,3,4 mat_slot=spring
+```
+
+**An inner wall is a `fill` one cell thick.** `from=` and `to=` are the corners of its box, as
+`x,y,z` from the corner of the floor where the back and left walls meet: `y=0` is the floor, so a
+wall starts at `y=1`. Inside a `size=13x9` house `x` runs 1 to 11 and `z` runs 1 to 7.
+
+**A door or window takes the wall's `id=` as its `side=`.** `offset=` counts from the wall's low `x`
+or `z` end, and the compiler cuts the opening, faces the door and hinges it as in an outer wall.
+`facing=` turns the door round when it should open the other way.
+
+**An `arch` is a way left open.** It cuts the box between its corners and rounds the top with
+stairs, so the kitchen needs no door.
+
+Read on: [Syntax](/spec/syntax/#54-selectors).
+
+## 4. Redstone as a signal graph
 
 Instead of placing dust and repeaters, you declare what depends on what.
 [`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn):
@@ -179,7 +211,7 @@ a driven piston a lever powers through the cell above it.
 
 Read on: [Redstone](/spec/redstone/).
 
-## 4. Several buildings
+## 5. Several buildings
 
 Once one cottage works, reuse it.
 [`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn):

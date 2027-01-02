@@ -204,8 +204,7 @@ fn a_side_of_the_wrong_shape_is_refused_with_the_value_written() {
             findings(&window),
             vec![(
                 "E_INVALID_MEMBER",
-                format!("`side=` must be one of front, back, left, right, not {described}")
-                    .as_str(),
+                format!("`side=` must name a wall, not {described}").as_str(),
             )],
             "side={written}",
         );
