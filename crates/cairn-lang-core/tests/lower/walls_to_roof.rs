@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use cairn_lang_core::DiagnosticCode;
-use cairn_lang_core::block_array::{Bbox, BlockArray, BlockArrayIr};
+use cairn_lang_core::block_array::{Bbox, BlockArray, BlockArrayIr, BlockState};
 
 use crate::common::{findings, lowered, only_structure, same_build, state_at};
 
@@ -82,52 +82,88 @@ fn cobblestone(cells: impl IntoIterator<Item = (u32, u32, u32)>) -> Vec<((u32, u
         .collect()
 }
 
-/// The cells inside the wall ring, on the rows the `height=3` walls stand in, that air reaches
-/// from outside the array through its sides and top.
+/// Whether the half block of `state` at `(east, up, south)` of its cell is filled, each `true` for
+/// the high half of its axis.
+fn fills(state: &BlockState, (east, up, south): (bool, bool, bool)) -> bool {
+    let id = state.id.trim_start_matches("minecraft:");
+    if id == "air" {
+        return false;
+    }
+    if !id.ends_with("_stairs") {
+        return true;
+    }
+    let property = |name: &str| state.properties[name].as_str();
+    if up == (property("half") == "top") {
+        return true;
+    }
+    // Ahead is the side the stair faces, and left the side a quarter turn against the clock.
+    let (ahead, left) = match property("facing") {
+        "south" => (south, east),
+        "north" => (!south, !east),
+        "east" => (east, !south),
+        "west" => (!east, south),
+        other => panic!("facing={other}"),
+    };
+    match property("shape") {
+        "straight" => ahead,
+        "outer_left" => ahead && left,
+        "outer_right" => ahead && !left,
+        "inner_left" => ahead || left,
+        "inner_right" => ahead || !left,
+        other => panic!("shape={other}"),
+    }
+}
+
+/// The half blocks inside the wall ring, on the rows the `height=3` walls stand in, that air
+/// reaches from outside the array through its sides and top.
 fn reached_from_outside(array: &BlockArray, overhang: u32, (w, h): (u32, u32)) -> usize {
     let dims = array.dims;
-    let air = |(x, y, z): (u32, u32, u32)| {
-        let id = state_at(array, x, y, z).id.as_str();
-        id == "air" || id == "minecraft:air"
-    };
-    let mut seen = BTreeSet::new();
+    let halves = [2 * dims.x, 2 * dims.y, 2 * dims.z];
+    let index = |[x, y, z]: [u32; 3]| ((y * halves[2] + z) * halves[0] + x) as usize;
+    let mut open = vec![false; index([0, halves[1], 0])];
+    for y in 0..halves[1] {
+        for z in 0..halves[2] {
+            for x in 0..halves[0] {
+                let state = state_at(array, x / 2, y / 2, z / 2);
+                open[index([x, y, z])] = !fills(state, (x % 2 == 1, y % 2 == 1, z % 2 == 1));
+            }
+        }
+    }
     let mut queue = VecDeque::new();
-    for x in 0..dims.x {
-        for y in 0..dims.y {
-            for z in 0..dims.z {
-                let on_a_side =
-                    x == 0 || x + 1 == dims.x || z == 0 || z + 1 == dims.z || y + 1 == dims.y;
-                if on_a_side && air((x, y, z)) && seen.insert((x, y, z)) {
-                    queue.push_back((x, y, z));
+    let mut reach = |cell: [u32; 3], queue: &mut VecDeque<[u32; 3]>| {
+        if std::mem::take(&mut open[index(cell)]) {
+            queue.push_back(cell);
+        }
+    };
+    for y in 0..halves[1] {
+        for z in 0..halves[2] {
+            for x in 0..halves[0] {
+                let on_a_side = x == 0 || x + 1 == halves[0] || z == 0 || z + 1 == halves[2];
+                if on_a_side || y + 1 == halves[1] {
+                    reach([x, y, z], &mut queue);
                 }
             }
         }
     }
-    while let Some((x, y, z)) = queue.pop_front() {
-        let steps = [
-            (x.wrapping_sub(1), y, z),
-            (x + 1, y, z),
-            (x, y.wrapping_sub(1), z),
-            (x, y + 1, z),
-            (x, y, z.wrapping_sub(1)),
-            (x, y, z + 1),
-        ];
-        for (nx, ny, nz) in steps {
-            let inside = nx < dims.x && ny < dims.y && nz < dims.z;
-            if inside && air((nx, ny, nz)) && seen.insert((nx, ny, nz)) {
-                queue.push_back((nx, ny, nz));
+    let inside = |[x, y, z]: [u32; 3]| {
+        (1..=3).contains(&(y / 2))
+            && (overhang + 1..overhang + w - 1).contains(&(x / 2))
+            && (overhang + 1..overhang + h - 1).contains(&(z / 2))
+    };
+    let mut reached = 0;
+    while let Some(cell) = queue.pop_front() {
+        reached += usize::from(inside(cell));
+        for axis in 0..3 {
+            for step in [cell[axis].wrapping_sub(1), cell[axis] + 1] {
+                if step < halves[axis] {
+                    let mut next = cell;
+                    next[axis] = step;
+                    reach(next, &mut queue);
+                }
             }
         }
     }
-    seen.iter()
-        .filter(|&&(x, y, z)| {
-            (1..=3).contains(&y)
-                && x > overhang
-                && x + 1 < overhang + w
-                && z > overhang
-                && z + 1 < overhang + h
-        })
-        .count()
+    reached
 }
 
 // ------------------------------------------------------------------ what the walls gain
@@ -153,7 +189,7 @@ fn a_gable_end_rises_under_the_slopes() {
 }
 
 #[test]
-fn an_even_span_gable_end_rises_under_both_apex_rows() {
+fn an_even_span_gable_end_rises_under_both_top_rows() {
     let (with, without) = pair("6x4", "kind=gable");
     let expected = cobblestone([0, 5].into_iter().flat_map(|x| [(x, 4, 1), (x, 4, 2)]));
     assert_eq!(gained(&with, &without), expected);

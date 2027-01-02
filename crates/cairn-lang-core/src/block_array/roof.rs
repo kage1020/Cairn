@@ -135,16 +135,10 @@ impl StairShape {
 /// Which face of the gable a voxel belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StairFace {
-    /// `half=bottom` slope on the short axis's low side, facing the ridge.
+    /// Slope on the short axis's low side, and the one ridge row of an odd span.
     LowSlope,
-    /// `half=bottom` slope on the short axis's high side, facing the ridge.
+    /// Slope on the short axis's high side.
     HighSlope,
-    /// `half=top` single cap where an odd span converges, with the low slope's facing.
-    Apex,
-    /// `half=top` low-side cap of an even-span apex pair, facing away from the ridge.
-    ApexLow,
-    /// `half=top` high-side cap of an even-span apex pair, facing away from the ridge.
-    ApexHigh,
 }
 
 /// Ridge orientation chosen for a roof bounding box.
@@ -168,7 +162,7 @@ pub struct RoofVoxel<F> {
 /// One stair voxel produced by [`gable_voxels`].
 pub type GableVoxel = RoofVoxel<StairFace>;
 
-/// Vertical rise of a gable roof above its wall top, apex layer included.
+/// Vertical rise of a gable roof above its wall top, ridge layer included.
 #[must_use]
 pub fn gable_extra_height(short_span: u32) -> u32 {
     short_span.div_ceil(2).max(1)
@@ -183,19 +177,13 @@ pub fn gable_ridge_axis(roof_w: u32, roof_h: u32) -> Axis {
 /// The [`BlockState`] for one face of a gable roof.
 #[must_use]
 pub fn gable_stair_state(ridge_axis: Axis, face: StairFace) -> BlockState {
-    // A `half=top` stair also fills the lower quarter on its facing side, so an even-span apex
-    // pair faces outward to close both outer faces.
     let facing = match (ridge_axis, face) {
-        (Axis::X, StairFace::LowSlope | StairFace::Apex | StairFace::ApexHigh) => Compass::South,
-        (Axis::X, StairFace::HighSlope | StairFace::ApexLow) => Compass::North,
-        (Axis::Z, StairFace::LowSlope | StairFace::Apex | StairFace::ApexHigh) => Compass::East,
-        (Axis::Z, StairFace::HighSlope | StairFace::ApexLow) => Compass::West,
+        (Axis::X, StairFace::LowSlope) => Compass::South,
+        (Axis::X, StairFace::HighSlope) => Compass::North,
+        (Axis::Z, StairFace::LowSlope) => Compass::East,
+        (Axis::Z, StairFace::HighSlope) => Compass::West,
     };
-    let half = match face {
-        StairFace::Apex | StairFace::ApexLow | StairFace::ApexHigh => "top",
-        StairFace::LowSlope | StairFace::HighSlope => "bottom",
-    };
-    stair_state(STAIR_BASE_ID, facing, half, StairShape::Straight)
+    slope_state(facing, StairShape::Straight)
 }
 
 /// Every stair voxel of a gable roof over a `roof_w` × `roof_h` box, from `wall_top + 1`.
@@ -217,31 +205,22 @@ pub fn gable_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<GableVoxel> 
         let y = wall_top.saturating_add(1).saturating_add(layer);
         let low_index = layer;
         let high_index = span.saturating_sub(1).saturating_sub(layer);
-        let converged = low_index == high_index;
-        // Layer 0 is always slope: capped, it would leave a half-block slit above the wall.
-        let is_apex = layer > 0 && layer + 1 == layers;
-
-        if converged {
-            let face = if is_apex {
-                StairFace::Apex
-            } else {
-                StairFace::LowSlope
-            };
-            emit_gable_row(&mut out, ridge_axis, long_axis_len, y, low_index, face);
-        } else {
-            let (low_face, high_face) = if is_apex {
-                (StairFace::ApexLow, StairFace::ApexHigh)
-            } else {
-                (StairFace::LowSlope, StairFace::HighSlope)
-            };
-            emit_gable_row(&mut out, ridge_axis, long_axis_len, y, low_index, low_face);
+        emit_gable_row(
+            &mut out,
+            ridge_axis,
+            long_axis_len,
+            y,
+            low_index,
+            StairFace::LowSlope,
+        );
+        if high_index != low_index {
             emit_gable_row(
                 &mut out,
                 ridge_axis,
                 long_axis_len,
                 y,
                 high_index,
-                high_face,
+                StairFace::HighSlope,
             );
         }
     }
@@ -264,18 +243,6 @@ fn emit_gable_row(
         out.push(GableVoxel { pos, face });
     }
 }
-
-/// Which face of a shed roof a voxel belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShedFace {
-    /// `half=bottom` slope row, on every layer below the top.
-    Slope,
-    /// `half=top` apex cap on the highest layer.
-    Apex,
-}
-
-/// One stair voxel produced by [`shed_voxels`].
-pub type ShedVoxel = RoofVoxel<ShedFace>;
 
 /// Vertical rise of a shed roof above its wall top: one layer per voxel of `slope_span`.
 #[must_use]
@@ -303,21 +270,21 @@ pub fn shed_slope_span(roof_w: u32, roof_h: u32, slope_to: WallSide) -> u32 {
     }
 }
 
-/// Build the [`BlockState`] for one face of a shed roof.
+/// The [`BlockState`] of every stair of a shed roof.
 #[must_use]
-pub fn shed_stair_state(slope_to: WallSide, face: ShedFace) -> BlockState {
-    let facing = shed_high_side(slope_to);
-    let half = match face {
-        ShedFace::Slope => "bottom",
-        ShedFace::Apex => "top",
-    };
-    stair_state(STAIR_BASE_ID, facing, half, StairShape::Straight)
+pub fn shed_stair_state(slope_to: WallSide) -> BlockState {
+    slope_state(shed_high_side(slope_to), StairShape::Straight)
 }
 
 /// Every stair voxel of a shed roof whose high edge is on `slope_to`.
 #[must_use]
-pub fn shed_voxels(roof_w: u32, roof_h: u32, wall_top: u32, slope_to: WallSide) -> Vec<ShedVoxel> {
-    let mut out: Vec<ShedVoxel> = Vec::new();
+pub fn shed_voxels(
+    roof_w: u32,
+    roof_h: u32,
+    wall_top: u32,
+    slope_to: WallSide,
+) -> Vec<(u32, u32, u32)> {
+    let mut out: Vec<(u32, u32, u32)> = Vec::new();
     let slope_span = shed_slope_span(roof_w, roof_h, slope_to);
     let (perp_span, axis_is_z) = match slope_to {
         WallSide::Front | WallSide::Back => (roof_w, true),
@@ -327,33 +294,26 @@ pub fn shed_voxels(roof_w: u32, roof_h: u32, wall_top: u32, slope_to: WallSide) 
     let high_on_max = matches!(slope_to, WallSide::Front | WallSide::Right);
     for layer in 0..layers {
         let y = wall_top.saturating_add(1).saturating_add(layer);
-        let is_apex = layer + 1 == layers;
         let slope_index = if high_on_max {
             layer
         } else {
             slope_span.saturating_sub(1).saturating_sub(layer)
         };
-        let face = if is_apex {
-            ShedFace::Apex
-        } else {
-            ShedFace::Slope
-        };
         for i in 0..perp_span {
-            let pos = if axis_is_z {
+            out.push(if axis_is_z {
                 (i, y, slope_index)
             } else {
                 (slope_index, y, i)
-            };
-            out.push(ShedVoxel { pos, face });
+            });
         }
     }
     out
 }
 
-/// Which part of a hip roof a voxel belongs to: a side or corner of an inset frame, or the apex.
+/// Which part of a hip roof a voxel belongs to: a side or corner of an inset frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HipFace {
-    /// North-side slope row (`z = layer`), `facing=south`, `half=bottom`.
+    /// North-side slope row (`z = layer`), `facing=south`.
     SlopeNorth,
     /// South-side slope row (`z = roof_h - 1 - layer`), `facing=north`.
     SlopeSouth,
@@ -369,12 +329,6 @@ pub enum HipFace {
     CornerSouthWest,
     /// South-east corner — `facing=north`, `shape=outer_left`.
     CornerSouthEast,
-    /// `half=top` cap of an odd short span, with the low slope's facing.
-    Apex,
-    /// `half=top` low-side row of an even short span's cap, facing away from the ridge.
-    ApexLow,
-    /// `half=top` high-side row of an even short span's cap, facing away from the ridge.
-    ApexHigh,
 }
 
 /// One stair voxel produced by [`hip_voxels`].
@@ -388,7 +342,7 @@ pub fn hip_extra_height(roof_w: u32, roof_h: u32) -> u32 {
 
 /// Build the [`BlockState`] for one face of a hip roof.
 #[must_use]
-pub fn hip_stair_state(ridge_axis: Axis, face: HipFace) -> BlockState {
+pub fn hip_stair_state(face: HipFace) -> BlockState {
     let (facing, shape) = match face {
         HipFace::SlopeNorth => (Compass::South, StairShape::Straight),
         HipFace::SlopeSouth => (Compass::North, StairShape::Straight),
@@ -398,15 +352,12 @@ pub fn hip_stair_state(ridge_axis: Axis, face: HipFace) -> BlockState {
         HipFace::CornerNorthEast => (Compass::South, StairShape::OuterRight),
         HipFace::CornerSouthWest => (Compass::North, StairShape::OuterRight),
         HipFace::CornerSouthEast => (Compass::North, StairShape::OuterLeft),
-        HipFace::Apex => return gable_stair_state(ridge_axis, StairFace::Apex),
-        HipFace::ApexLow => return gable_stair_state(ridge_axis, StairFace::ApexLow),
-        HipFace::ApexHigh => return gable_stair_state(ridge_axis, StairFace::ApexHigh),
     };
-    stair_state(STAIR_BASE_ID, facing, "bottom", shape)
+    slope_state(facing, shape)
 }
 
 /// Every stair voxel of a hip roof: an inset frame per layer, except that the top layer of a roof
-/// more than one course high is its inset rectangle faced as a gable's apex.
+/// more than one course high is its inset rectangle faced as a gable's top layer.
 #[must_use]
 pub fn hip_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<HipVoxel> {
     let layers = hip_extra_height(roof_w, roof_h);
@@ -414,8 +365,7 @@ pub fn hip_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<HipVoxel> {
     let mut out: Vec<HipVoxel> = Vec::new();
     for layer in 0..layers {
         let y = wall_top.saturating_add(1).saturating_add(layer);
-        // Layer 0 is always the frame: capped, a one-course roof would leave a slit round its edge.
-        let is_apex = layer > 0 && layer + 1 == layers;
+        let is_ridge = layer > 0 && layer + 1 == layers;
 
         let lo_x = layer;
         let hi_x = roof_w.saturating_sub(1).saturating_sub(layer);
@@ -426,23 +376,32 @@ pub fn hip_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<HipVoxel> {
             continue;
         }
 
-        if !is_apex {
+        if !is_ridge {
             emit_hip_frame(&mut out, lo_x, hi_x, lo_z, hi_z, y);
             continue;
         }
 
-        let ((along_lo, along_hi), (across_lo, across_hi)) = match ridge_axis {
-            Axis::X => ((lo_x, hi_x), (lo_z, hi_z)),
-            Axis::Z => ((lo_z, hi_z), (lo_x, hi_x)),
+        // Straight to its ends: a corner shape beside a row of one facing is undone by the game.
+        let ((along_lo, along_hi), (across_lo, across_hi), low_face, high_face) = match ridge_axis {
+            Axis::X => (
+                (lo_x, hi_x),
+                (lo_z, hi_z),
+                HipFace::SlopeNorth,
+                HipFace::SlopeSouth,
+            ),
+            Axis::Z => (
+                (lo_z, hi_z),
+                (lo_x, hi_x),
+                HipFace::SlopeWest,
+                HipFace::SlopeEast,
+            ),
         };
         for along in along_lo..=along_hi {
             for across in across_lo..=across_hi {
-                let face = if across_lo == across_hi {
-                    HipFace::Apex
-                } else if across == across_lo {
-                    HipFace::ApexLow
+                let face = if across == across_lo {
+                    low_face
                 } else {
-                    HipFace::ApexHigh
+                    high_face
                 };
                 let pos = match ridge_axis {
                     Axis::X => (along, y, across),
@@ -533,6 +492,12 @@ pub fn flat_voxels(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<(u32, u32, u3
         }
     }
     out
+}
+
+/// The state of a sloped roof's stair: each is `half=bottom`, whose lower half fills its cell, so
+/// no course leaves a gap into the attic.
+fn slope_state(facing: Compass, shape: StairShape) -> BlockState {
+    stair_state(STAIR_BASE_ID, facing, "bottom", shape)
 }
 
 /// A stair [`BlockState`], its properties in name order as a parsed state literal's are.

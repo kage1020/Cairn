@@ -144,21 +144,17 @@ fn a_member_that_holds_several_states_lists_them_by_the_first_cell_of_each() {
         .expect("the roof builds")
         .2;
     let row = |y: u32, z: u32| (0..3).map(|x| (x, y, z)).collect::<Cells>();
-    // The slopes face the ridge, and the ridge, a row up, caps them.
+    // The ridge, a row up, goes on from the low slope.
     assert_eq!(
         roof,
         [
             (
                 "minecraft:oak_stairs[facing=south,half=bottom,shape=straight]".to_owned(),
-                row(2, 0),
+                [row(2, 0), row(3, 1)].concat(),
             ),
             (
                 "minecraft:oak_stairs[facing=north,half=bottom,shape=straight]".to_owned(),
                 row(2, 2),
-            ),
-            (
-                "minecraft:oak_stairs[facing=south,half=top,shape=straight]".to_owned(),
-                row(3, 1),
             ),
         ],
     );

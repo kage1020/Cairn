@@ -594,10 +594,7 @@ fn cottage_end_to_end_palette_carries_spruce_stairs_properties() {
             "spruce_stairs entry must carry `half`",
         );
     }
-    assert!(
-        stair_entries >= 3,
-        "expected at least 3 spruce_stairs blockstates, got {stair_entries}",
-    );
+    assert_eq!(stair_entries, 2, "one for each slope");
 }
 
 #[test]

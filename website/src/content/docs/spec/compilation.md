@@ -130,13 +130,11 @@ plane itself without one. It does not follow the roof: a band written directly i
 `short_span` is `min(dims.x, dims.z)` after the overhang inflation.
 
 **Layers.** Layer `0` seats on the wall top and is a pair of slope rows, or one row when
-`short_span` is 1 and the two converge. Each layer above steps inward by one on each side. The
-topmost layer is the apex:
+`short_span` is 1 and the two converge. Each layer above steps inward by one on each side, up to the
+ridge:
 
-- odd span: one `half=top` stair on the centre row.
-- even span: two `half=top` stairs on the adjacent meeting rows, so the ridge leaves no open V.
-
-A `short_span` of 1 or 2 rises exactly one layer, which is layer `0`, and has no apex course.
+- odd span: the two slopes converge on the centre row, which is one row of stairs.
+- even span: they end on two adjacent rows, one of each slope, whose stairs meet at the ridge.
 
 **Overhang.** `overhang=N` inflates the voxel grid by `N` on both horizontal axes
 (`Dims.x = size.w + 2N`, `Dims.z = size.h + 2N`). Floors, walls, doors, and windows keep their
@@ -168,14 +166,9 @@ the key, and the value is reported as `W_IGNORED_ARGUMENT`.
 
 **Stair orientation.** Slope rows are `half=bottom, shape=straight` with `facing` pointed at the
 ridge: `south` on the `-z` slope and `north` on the `+z` slope for an x-axis ridge, `east` / `west`
-mirrored for a z-axis ridge.
-
-An even span's two apex stairs each face *away* from the ridge (`north` on the `-z` row, `south` on
-the `+z` row for an x-axis ridge). Facing inward would leave a 0.5 × 0.5 undercut along both outer
-faces for the roof's whole length; facing outward moves that void under the ridge.
-
-An odd span's single apex stair is `half=top` with the low-slope facing. One cell has two outer
-faces and a stair serves one, so the void is unavoidable and the rule fixes the choice.
+mirrored for a z-axis ridge. The ridge rows are slope rows like the ones below them, and an odd
+span's one row takes the low slope's facing. The lower half of a `half=bottom` stair fills its cell,
+so a roof is closed from eave to ridge.
 
 ## 4.4 Shed roof voxel rules
 
@@ -191,8 +184,7 @@ authored height. `walls to_roof=true` carries all four walls up to the slope
   `dims.x` for `left|right`, both after overhang inflation. Each layer steps inward by 1 from the
   low edge as `y` rises.
 - **Stair orientation.** Every slope stair points at the high edge: `front` → `facing=south`,
-  `back` → `north`, `left` → `west`, `right` → `east`. The top layer is capped with one row at
-  `half=top` and the same facing.
+  `back` → `north`, `left` → `west`, `right` → `east`, the top layer's row included.
 - **`slope_to=` is required.** It has no default. A missing or unknown value is
   `E_INVALID_MEMBER` rather than a guessed direction.
 
@@ -216,16 +208,14 @@ slope inward toward a centre ridge.
   | NW / NE corners | `facing=south` with `outer_left` / `outer_right` |
   | SW / SE corners | `facing=north` with `outer_right` / `outer_left` |
 
-- **Apex.** The apex closes what the frames below it raised, so it applies only when
-  `extra_height > 1`. It fills the top layer's whole inset rectangle with `half=top` stairs. A
-  square footprint caps with a single stair (odd short span) or a `2x2` block of them (even short
-  span). A rectangular footprint caps with a band along the long axis, one row deep on an odd short
-  span and two on an even one, since the inset rectangle is two rows deep there and one row would
-  leave the other open. Apex facings follow the gable rule. On an odd short span the apex takes the
-  low slope's facing, `south` for an x-ridge and `east` for a z-ridge. On an even one each of its
-  two rows faces away from the ridge: `north` on the `-z` row and `south` on the `+z` row for an
-  x-ridge, `west` on the `-x` row and `east` on the `+x` row for a z-ridge. A square ties to `x`,
-  so its `2x2` cap is the x-ridge pair (`north` / `south`).
+- **Ridge.** When `extra_height > 1`, the top layer fills its whole inset rectangle with straight
+  stairs laid as a gable's ridge rows, with no corner pieces. A square footprint ends in a single
+  stair (odd short span) or a `2x2` block of them (even short span). A rectangular footprint ends in
+  a band along the long axis, one row deep on an odd short span and two on an even one. One row
+  takes the low slope's facing, `south` for an x-ridge and `east` for a z-ridge. Two rows each face
+  the ridge: `south` on the `-z` row and `north` on the `+z` row for an x-ridge, `east` on the `-x`
+  row and `west` on the `+x` row for a z-ridge. A square ties to `x`, so its `2x2` is the x-ridge
+  pair.
 - **Overhang.** As `gable`.
 
 ## 4.6 Flat roof voxel rules
