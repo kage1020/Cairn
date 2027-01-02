@@ -353,7 +353,8 @@ jobs:
             exit 0
           fi
           git push --force origin "HEAD:refs/heads/$HEAD_BRANCH"
-          existing=$(gh pr list --base canary --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')
+          existing=$(gh pr list --base canary --head "$HEAD_BRANCH" --state open --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
           if [ -n "$existing" ]; then
             pr_number="$existing"
             echo "Reusing the open main-to-canary PR #$pr_number"
@@ -366,7 +367,7 @@ jobs:
               | grep -oE '[0-9]+$')
             echo "Opened main-to-canary PR #$pr_number"
           fi
-          if ! gh pr merge "$pr_number" --auto --merge; then
+          if ! gh pr merge "$pr_number" --auto --merge --match-head-commit "$(git rev-parse HEAD)"; then
             echo "auto-merge could not be turned on for #$pr_number; merge it by hand with a merge commit, not a squash" >&2
             exit 1
           fi
