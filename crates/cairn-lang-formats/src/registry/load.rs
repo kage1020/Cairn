@@ -55,6 +55,13 @@ use crate::nbt_text::{Saving, overlong_string};
 /// block takes `waterlogged=true`.
 const DOUBLE_SLAB: (&str, &str) = ("type", "double");
 
+/// The state that keeps leaves from decaying, which no other block takes together with
+/// [`LEAVES_DISTANCE_STATE`].
+const LEAVES_KEPT_STATE: &str = "persistent";
+
+/// The state in which leaves count the steps to the nearest log.
+const LEAVES_DISTANCE_STATE: &str = "distance";
+
 #[derive(Clone, Copy)]
 struct BuiltinFiles {
     manifest: &'static str,
@@ -329,21 +336,11 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
-        if let Some(version) = self.mc_version {
-            return self.waterlogged_by_default_at(version, state);
-        }
-        // Unpinned, a block is read only as every version that answers for it agrees on it.
-        let versions: Vec<&str> = match self.edition {
-            Edition::Java => self.defaults.versions().collect(),
-            Edition::Bedrock => self
-                .state_maps
-                .map_or_else(Vec::new, |maps| maps.versions().collect()),
-        };
-        let mut said = versions
-            .into_iter()
-            .filter_map(|version| self.waterlogged_by_default_at(version, state));
-        let first = said.next()?;
-        said.all(|wet| wet == first).then_some(first)
+        self.agreed_default(|version| self.waterlogged_by_default_at(version, state))
+    }
+
+    fn decays_by_default(&self, state: &BlockState) -> Option<bool> {
+        self.agreed_default(|version| self.decays_by_default_at(version, state))
     }
 
     fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
@@ -1046,6 +1043,38 @@ impl<'a> PackView<'a> {
                 .at(version)?
                 .default_state(&state.id, &state.properties),
         }
+    }
+
+    /// What `ask` answers of the pinned version or, unpinned, what every version with default states
+    /// that answers agrees on.
+    fn agreed_default(&self, ask: impl Fn(&'a str) -> Option<bool>) -> Option<bool> {
+        if let Some(version) = self.mc_version {
+            return ask(version);
+        }
+        let versions: Vec<&'a str> = match self.edition {
+            Edition::Java => self.defaults.versions().collect(),
+            Edition::Bedrock => self
+                .state_maps
+                .map_or_else(Vec::new, |maps| maps.versions().collect()),
+        };
+        let mut said = versions.into_iter().filter_map(ask);
+        let first = said.next()?;
+        said.all(|answer| answer == first).then_some(first)
+    }
+
+    /// Whether `version` places `state`, which leaves `persistent` out, as leaves that decay; `None`
+    /// when the version's tables do not give the block.
+    fn decays_by_default_at(&self, version: &'a str, state: &BlockState) -> Option<bool> {
+        if state.properties.contains_key(LEAVES_KEPT_STATE) {
+            return Some(false);
+        }
+        let defaults = self.defaults_at(version, state)?;
+        Some(
+            defaults.contains_key(LEAVES_DISTANCE_STATE)
+                && defaults
+                    .get(LEAVES_KEPT_STATE)
+                    .is_some_and(|value| value == "false"),
+        )
     }
 
     /// Whether `version` places `state`, which leaves `waterlogged` out, waterlogged where

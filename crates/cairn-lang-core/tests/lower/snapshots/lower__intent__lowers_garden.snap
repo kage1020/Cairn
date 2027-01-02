@@ -25,7 +25,7 @@ themes:
         value: "stone_brick_slab[type=top]"
       hedge:
         kind: Token
-        value: "oak_leaves[persistent=true]"
+        value: oak_leaves
       trunk:
         kind: Token
         value: oak_log
