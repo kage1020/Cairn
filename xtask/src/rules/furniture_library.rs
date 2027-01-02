@@ -12,7 +12,7 @@ pub const RULE: Rule = Rule {
     check,
 };
 
-const LIBRARY: &str = "crates/cairn-lang-core/src/furniture/library.crn";
+pub(super) const LIBRARY: &str = "crates/cairn-lang-core/src/furniture/library.crn";
 
 const CHAPTERS: &[&str] = &[
     "website/src/content/docs/spec/components-editing-sites.md",

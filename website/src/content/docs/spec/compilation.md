@@ -1,5 +1,6 @@
 ---
 title: "4. Compilation Model"
+description: "How members become blocks: phases, targets, walls and roofs, levels and their footprints, and members that meet."
 ---
 
 ## 4.1 Phase evaluation

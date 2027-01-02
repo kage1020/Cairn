@@ -1,5 +1,6 @@
 ---
 title: "Developer Guide"
+description: The Rust workspace, how the crates split, and how to build, test and land a change.
 ---
 
 This guide covers the Rust workspace and the day-to-day contributor flow. If you are working on the
@@ -304,6 +305,9 @@ and exits 1. Other flags:
 
 - `--only <id>` runs that prompt, and an edit prompt's base with it; repeat it for several. A run of
   one prompt is a cheap first check of a key and a model.
+- `--page <page>` gives the model that page in place of the specification, named as `cairn docs`
+  names it; repeat it for several. `--page authoring` measures what the [authoring
+  page](/authoring/) teaches by itself.
 - `--max-tokens <n>` caps each reply, 16000 by default.
 - `--prompts <dir>` reads another prompt set, as a baseline does for a proposal that changes the
   set, and `--cairn <path>` checks with a `cairn` already built, whose `--version` the record names.
@@ -312,9 +316,10 @@ and exits 1. Other flags:
 
 Each conversation makes one to four requests, and an edit prompt whose base did not converge makes
 none, so the 55 prompts, 42 of them generation prompts, cost between 42 and 220 requests. Every
-request carries the English spec pages as a system prompt marked for caching, and the record's
-`usage` counts the input tokens written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
-ends its conversation, and the rates leave that prompt out.
+request carries the English spec pages, or the `--page` ones, as a system prompt marked for caching,
+and the record's `usage` counts the input tokens written to the cache, read from it and sent
+uncached. A reply cut off at `--max-tokens` or declined ends its conversation, and the rates leave
+that prompt out.
 
 `compare` takes a baseline record, then a proposal record, and refuses a record that stopped, one
 another harness format wrote, and two that did not ask the same model through the same backend
@@ -351,8 +356,8 @@ with one made before it. `eval/tests/harness/prompts.rs` pins how many prompts e
 4. **Implementation.** Make them pass.
 5. **Iterate.** Keep tests and implementation in lockstep until green.
 
-The spec is compact enough that an acceptance-criteria list almost always fits in a few lines, so
-there is nothing to gain by skipping ahead.
+A slice is small enough when its acceptance criteria fit in a few lines. Where they do not, land it
+in parts.
 
 ## Adding a format backend
 

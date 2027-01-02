@@ -1,5 +1,6 @@
 ---
 title: "9. Components, Editing, and Multi-building"
+description: Reusable defs, the furniture library, edits by selector, and sites of several buildings joined by paths.
 ---
 
 ## 9.1 `def`, the component construct

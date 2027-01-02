@@ -5,6 +5,7 @@ use std::process::{Command, Output};
 
 use eval::compare::compare;
 use eval::record::RunRecord;
+use eval::spec::SpecPages;
 
 use crate::common::{self, MODEL};
 
@@ -18,7 +19,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("the harness prints UTF-8")
 }
 
-fn replayed(dir: &std::path::Path) -> Output {
+fn replayed(dir: &std::path::Path, flags: &[&str]) -> Output {
     let replay = dir.join("replay.toml");
     fs::write(&replay, common::replay_file()).expect("the replay is written");
     harness()
@@ -39,14 +40,20 @@ fn replayed(dir: &std::path::Path) -> Output {
         .arg(common::cairn())
         .arg("--out")
         .arg(dir.join("record.json"))
+        .args(flags)
         .output()
         .expect("the harness runs")
+}
+
+fn written(dir: &std::path::Path) -> RunRecord {
+    let record = fs::read_to_string(dir.join("record.json")).expect("the record is written");
+    RunRecord::from_json(&record).expect("the record reads back")
 }
 
 #[test]
 fn run_writes_the_record_and_reports_each_prompt_as_it_ends() {
     let dir = tempfile::tempdir().expect("a scratch directory");
-    let output = replayed(dir.path());
+    let output = replayed(dir.path(), &[]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stderr),
@@ -58,11 +65,35 @@ fn run_writes_the_record_and_reports_each_prompt_as_it_ends() {
          zero-shot 1/3, converged 2/3, edits measured 1/2, 8 requests\n"
     );
     assert_eq!(text(&output.stdout), "");
-    let written = RunRecord::from_json(
-        &fs::read_to_string(dir.path().join("record.json")).expect("the record is written"),
-    )
-    .expect("the record reads back");
-    assert_eq!(written, common::replayed_run());
+    assert_eq!(written(dir.path()), common::replayed_run());
+}
+
+#[test]
+fn run_gives_the_model_the_pages_it_names_in_place_of_the_spec() {
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let output = replayed(dir.path(), &["--page", "authoring", "--page", "spec/lint"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let pages = SpecPages::named(&["authoring", "spec/lint"]).expect("this checkout embeds both");
+    assert_eq!(
+        written(dir.path()),
+        RunRecord {
+            spec_pages: pages.hash(),
+            ..common::replayed_run()
+        }
+    );
+}
+
+#[test]
+fn run_refuses_a_page_this_checkout_does_not_embed() {
+    let dir = tempfile::tempdir().expect("a scratch directory");
+    let output = replayed(dir.path(), &["--page", "my-house"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        text(&output.stderr),
+        "error: there is no page `my-house`; name one that `cairn docs` lists, such as \
+         `authoring`\n"
+    );
+    assert!(!dir.path().join("record.json").exists());
 }
 
 #[test]
