@@ -336,38 +336,66 @@ jobs:
             exit 1
           fi
 
-      # Auto-merge holds the PR to a merge commit, which the next promote needs. The merge it
-      # performs starts no workflow, so canary's CI next runs on the PR after it. Its head is a copy
-      # of main: merging deletes the head branch, which main's ruleset allows a bypassing maintainer.
-      - name: Open the main-to-canary PR and turn on auto-merge
+
+  # Runs after every push to main, so a hotfix that makes no release reaches canary too. Auto-merge
+  # holds the PR to a merge commit, which the next promote needs; the merge it performs starts no
+  # workflow, so canary's CI next runs on the PR after it.
+  back-merge:
+    name: Open the main-to-canary PR
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The head is a copy of main: merging deletes the head branch, which main's ruleset allows a
+      # bypassing maintainer. The copy is only ever created, never moved.
+      - name: Open the PR and turn on auto-merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.plan.outputs.version }}
           HEAD_BRANCH: main-into-canary
         shell: bash
         run: |
           set -euo pipefail
           git fetch origin canary
-          if git merge-base --is-ancestor HEAD origin/canary; then
-            echo "canary already has main"
+          # A promote's own merge commit carries nothing canary lacks.
+          if [ -z "$(git rev-list --no-merges HEAD --not origin/canary)" ]; then
+            echo "canary has every commit main carries"
             exit 0
           fi
-          git push --force origin "HEAD:refs/heads/$HEAD_BRANCH"
-          existing=$(gh pr list --base canary --head "$HEAD_BRANCH" --state open --json number,isCrossRepository \
-            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
-          if [ -n "$existing" ]; then
-            pr_number="$existing"
+          head=$(git rev-parse HEAD)
+          open_pr=$(gh pr list --base canary --head "$HEAD_BRANCH" --state open \
+            --json number,headRefOid,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.number) \(.headRefOid)"')
+          read -r pr_number pr_head <<<"$open_pr"
+          if [ -n "${pr_number:-}" ] && [ "$pr_head" = "$head" ]; then
             echo "Reusing the open main-to-canary PR #$pr_number"
           else
+            if [ -n "${pr_number:-}" ]; then
+              gh pr close "$pr_number" --comment "main is now at $head; a new PR carries it."
+            fi
+            if git ls-remote --exit-code --heads origin "$HEAD_BRANCH" >/dev/null; then
+              git push origin --delete "$HEAD_BRANCH"
+            fi
+            if ! git push origin "$head:refs/heads/$HEAD_BRANCH"; then
+              echo "Could not create $HEAD_BRANCH at $head. Create it there by hand and open its PR into canary; never open the PR from main itself, since merging it deletes main." >&2
+              exit 1
+            fi
+            release=$(git describe --tags --abbrev=0 --match 'v*' HEAD)
             pr_number=$(gh pr create \
               --base canary \
               --head "$HEAD_BRANCH" \
-              --title "chore: merge main into canary after v$VERSION" \
-              --body "Opened by release.yml after publishing v$VERSION, so canary carries the release commit and any hotfix. Auto-merge merges it with a merge commit once it is approved; the next promote-to-main refuses while main has a commit canary lacks." \
+              --title "chore: merge main into canary after $release" \
+              --body "Opened by release.yml for main at $head, so canary carries every release commit and hotfix. Auto-merge merges it with a merge commit once it is approved; the next promote-to-main refuses while main has a commit canary lacks." \
               | grep -oE '[0-9]+$')
             echo "Opened main-to-canary PR #$pr_number"
           fi
-          if ! gh pr merge "$pr_number" --auto --merge --match-head-commit "$(git rev-parse HEAD)"; then
+          if ! gh pr merge "$pr_number" --auto --merge --match-head-commit "$head"; then
             echo "auto-merge could not be turned on for #$pr_number; merge it by hand with a merge commit, not a squash" >&2
             exit 1
           fi
