@@ -1,6 +1,7 @@
 //! Writing a state a block leaves out where the target's default would build it wet with no water
-//! poured (`spec/blockstate` "`waterlogged`") or otherwise than another target does
-//! (`spec/blockstate` "Defaults that move between targets").
+//! poured (`spec/blockstate` "`waterlogged`"), let it decay (`spec/blockstate` "Leaves that stay")
+//! or build it otherwise than another target does (`spec/blockstate` "Defaults that move between
+//! targets").
 
 use std::collections::HashMap;
 
@@ -9,6 +10,9 @@ use crate::block_array::{BlockState, PaletteIndex, TargetRegistry};
 use super::canvas::{Canvas, LazySlot, ScopePalette};
 use super::phase::Phase;
 use super::waterlogged::WATERLOGGED;
+
+/// The state that keeps leaves from decaying with no log near them.
+const PERSISTENT: &str = "persistent";
 
 /// `state` with each state it leaves out that lowering writes in place of the target's default, or
 /// `None` where it stays as it is.
@@ -21,6 +25,10 @@ pub(super) fn with_defaults(
         && registry.waterlogged_by_default(state) == Some(true)
     {
         defaults.push((WATERLOGGED.to_owned(), "false".to_owned()));
+    }
+    if !state.properties.contains_key(PERSISTENT) && registry.decays_by_default(state) == Some(true)
+    {
+        defaults.push((PERSISTENT.to_owned(), "true".to_owned()));
     }
     if defaults.is_empty() {
         return None;

@@ -1,12 +1,13 @@
-//! A state a block leaves out whose default the edition's targets disagree on is written, unless a
-//! raw line lays the block (`spec/blockstate` "Defaults that move between targets").
+//! A state a block leaves out whose default the edition's targets disagree on, or that lets leaves
+//! decay, is written, unless a raw line lays the block (`spec/blockstate` "Defaults that move
+//! between targets" and "Leaves that stay").
 
 use cairn_lang_core::block_array::{BlockIdSet, BlockState, StateDomain, TargetRegistry};
 
 use crate::common::{Wet, duo_with, findings, lowered_with, only_structure, state_at};
 
 /// [`Wet`], on which a `sea_pickle` left without `pickles` is built with another count at another
-/// target, and wet by default at every one.
+/// target, and wet by default at every one, and `oak_leaves` left without `persistent` decay.
 struct Moved;
 
 impl TargetRegistry for Moved {
@@ -28,6 +29,10 @@ impl TargetRegistry for Moved {
 
     fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
         Some(state.id == "minecraft:sea_pickle")
+    }
+
+    fn decays_by_default(&self, state: &BlockState) -> Option<bool> {
+        Some(state.id == "minecraft:oak_leaves")
     }
 
     fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
@@ -62,6 +67,27 @@ fn a_moved_default_is_written_on_each_block_that_leaves_it_out_and_no_raw_line_l
             "minecraft:sea_pickle[pickles=1,waterlogged=false]",
             "minecraft:sea_pickle[pickles=3,waterlogged=false]",
             "minecraft:sea_pickle[]",
+        ],
+    );
+}
+
+#[test]
+fn leaves_are_written_persistent_unless_their_state_or_a_raw_line_says_otherwise() {
+    let source = "theme t:\n  slot hedge -> @oak_leaves\n  \
+                  slot canopy -> @oak_leaves[persistent=false]\n\n\
+                  struct s size=3x1\n  fill mat_slot=hedge from=0,0,0 to=0,0,0\n  \
+                  fill mat_slot=canopy from=1,0,0 to=1,0,0\n  \
+                  raw_block mat=minecraft:oak_leaves at=2,0,0 origin=imported\n";
+    let out = lowered_with(source, &Moved);
+    assert_eq!(findings(source, &out), []);
+    let array = only_structure(&out);
+    let row: Vec<String> = (0..3).map(|x| written(state_at(array, x, 0, 0))).collect();
+    assert_eq!(
+        row,
+        [
+            "minecraft:oak_leaves[persistent=true]",
+            "minecraft:oak_leaves[persistent=false]",
+            "minecraft:oak_leaves[]",
         ],
     );
 }

@@ -213,6 +213,13 @@ pub trait TargetRegistry {
         None
     }
 
+    /// Whether `state` is leaves the game lets decay because it leaves `persistent` out, at the
+    /// pinned target or at every version alike unpinned, or `None` when the registry cannot say.
+    fn decays_by_default(&self, state: &BlockState) -> Option<bool> {
+        let _ = state;
+        None
+    }
+
     /// Each property `state` leaves out, other than `waterlogged`, whose default differs between the
     /// edition's targets, with the value lowering writes so that every target builds one block
     /// (`spec/blockstate` "Defaults that move between targets").
