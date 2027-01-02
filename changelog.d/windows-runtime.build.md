@@ -1,0 +1,1 @@
+- The prebuilt Windows binaries need no Visual C++ runtime installed.

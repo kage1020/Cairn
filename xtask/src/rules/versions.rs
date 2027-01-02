@@ -24,8 +24,17 @@ const JSON_COPIES: &[(&str, &str)] = &[
     ("editors/vscode/package.json", "/version"),
 ];
 
-/// READMEs whose `cairn info` sample prints the release that wrote its lock.
-const SAMPLE_COPIES: &[&str] = &["README.md", "README.ja.md"];
+/// Pages that name the release, with the pattern whose group is its number: the READMEs in the line
+/// of a `cairn info` sample that says what wrote the lock, the install pages everywhere.
+const PROSE_COPIES: &[(&str, &str)] = &[
+    ("README.md", README_SAMPLE),
+    ("README.ja.md", README_SAMPLE),
+    ("website/src/content/docs/install.md", ANY_RELEASE),
+    ("website/src/content/docs/ja/install.md", ANY_RELEASE),
+];
+
+const README_SAMPLE: &str = r"written by Cairn (\S+)";
+const ANY_RELEASE: &str = r"\b(20[0-9]{2}\.[0-9]+\.[0-9]+)\b";
 
 const DEPENDENCY_TABLES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
@@ -52,11 +61,11 @@ fn check(repo: &Repo) -> Vec<Finding> {
         )];
     }
 
-    let mut findings: Vec<Finding> = SAMPLE_COPIES
+    let mut findings: Vec<Finding> = PROSE_COPIES
         .iter()
-        .map(Path::new)
-        .flat_map(|path| match repo.read(path) {
-            Ok(text) => sample_findings(path, &text, version),
+        .map(|&(file, names)| (Path::new(file), names))
+        .flat_map(|(path, names)| match repo.read(path) {
+            Ok(text) => prose_findings(path, &text, names, version),
             Err(error) => vec![Finding::new(path, None, error)],
         })
         .collect();
@@ -131,35 +140,35 @@ fn check(repo: &Repo) -> Vec<Finding> {
     findings
 }
 
-/// Each line of the README `text` whose sample names a release other than `version`, or one finding
-/// when no line names any.
-fn sample_findings(path: &Path, text: &str, version: &str) -> Vec<Finding> {
-    let sample = Regex::new(r"written by Cairn (\S+)").expect("valid regex");
-    let mut named = false;
+/// Each place the page `text` matches the pattern `names` on a release other than `version`, or one
+/// finding when it matches nowhere.
+fn prose_findings(path: &Path, text: &str, names: &str, version: &str) -> Vec<Finding> {
+    let names = Regex::new(names).expect("valid regex");
+    let mut matched = false;
     let mut findings = Vec::new();
     for (index, line) in text.lines().enumerate() {
-        for found in sample.captures_iter(line) {
-            named = true;
+        for found in names.captures_iter(line) {
+            matched = true;
             if &found[1] != version {
                 findings.push(Finding::new(
                     path,
                     Some(index + 1),
                     format!(
-                        "the `cairn info` sample is written by Cairn {}, but the workspace \
-                         version is {version:?}",
+                        "this names Cairn {}, but the workspace version is {version:?}",
                         &found[1],
                     ),
                 ));
             }
         }
     }
-    if !named {
+    if !matched {
         findings.push(Finding::new(
             path,
             None,
-            "no `cairn info` sample prints `written by Cairn <version>`; restore the line, or drop \
-             the file from `SAMPLE_COPIES` and from the README loop in \
-             `.github/workflows/release.yml`",
+            format!(
+                "nothing here matches `{names}`, which names the release; restore it, or drop the \
+                 file from `PROSE_COPIES` and from the loops in `.github/workflows/release.yml`"
+            ),
         ));
     }
     findings
@@ -169,39 +178,53 @@ fn sample_findings(path: &Path, text: &str, version: &str) -> Vec<Finding> {
 mod tests {
     use std::path::Path;
 
-    use super::sample_findings;
+    use super::{ANY_RELEASE, README_SAMPLE, prose_findings};
 
-    fn found(text: &str) -> Vec<String> {
-        sample_findings(Path::new("README.md"), text, "2026.12.0")
+    fn found(text: &str, names: &str) -> Vec<String> {
+        prose_findings(Path::new("page.md"), text, names, "2026.12.0")
             .iter()
             .map(|finding| finding.render("versions"))
             .collect()
     }
 
     #[test]
-    fn a_sample_naming_the_workspace_version_passes() {
-        assert_eq!(found("a\nunchanged, written by Cairn 2026.12.0\n"), [""; 0]);
+    fn a_page_naming_the_workspace_version_passes() {
+        assert_eq!(
+            found("a\nunchanged, written by Cairn 2026.12.0\n", README_SAMPLE),
+            [""; 0],
+        );
+        assert_eq!(
+            found("download/v2026.12.0/cairn-2026.12.0-x86_64\n", ANY_RELEASE),
+            [""; 0],
+        );
     }
 
     #[test]
-    fn a_sample_naming_another_release_is_found_at_its_line() {
+    fn each_mention_of_another_release_is_found_at_its_line() {
         assert_eq!(
-            found("a\nunchanged, written by Cairn 2026.11.0\n"),
+            found("a\nunchanged, written by Cairn 2026.11.0\n", README_SAMPLE),
             [
-                "README.md:2: versions: the `cairn info` sample is written by Cairn 2026.11.0, but \
-                 the workspace version is \"2026.12.0\"",
+                "page.md:2: versions: this names Cairn 2026.11.0, but the workspace version is \
+                 \"2026.12.0\"",
+            ],
+        );
+        assert_eq!(
+            found("v2026.12.0/cairn-2026.11.0-x86_64\n", ANY_RELEASE),
+            [
+                "page.md:1: versions: this names Cairn 2026.11.0, but the workspace version is \
+                 \"2026.12.0\"",
             ],
         );
     }
 
     #[test]
-    fn a_readme_with_no_sample_is_found() {
+    fn a_page_that_names_no_release_is_found() {
         assert_eq!(
-            found("a\n"),
+            found("a\n", README_SAMPLE),
             [
-                "README.md: versions: no `cairn info` sample prints `written by Cairn <version>`; \
-                 restore the line, or drop the file from `SAMPLE_COPIES` and from the README loop \
-                 in `.github/workflows/release.yml`",
+                "page.md: versions: nothing here matches `written by Cairn (\\S+)`, which names the \
+                 release; restore it, or drop the file from `PROSE_COPIES` and from the loops in \
+                 `.github/workflows/release.yml`",
             ],
         );
     }

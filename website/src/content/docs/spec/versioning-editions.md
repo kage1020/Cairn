@@ -2050,8 +2050,9 @@ and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world k
 it saves in its database, not as files in its folder, so there is no file to place, and there is
 no `DataVersion` to compare. The block-state version a `.mcstructure` carries is shared by several
 releases ([§10.1](#101-the-target-is-a-compile-time-parameter)), so it cannot say whether a
-structure is newer than a world. A `.mcstructure` reaches a Bedrock world through a behavior pack's
-`structures` folder, which `/structure load` reads.
+structure is newer than a world. A `.mcstructure` reaches a Bedrock world through a structure
+block's Import button, which the Windows game has, or through a behavior pack's `structures` folder,
+which `/structure load` reads ([Put it in your world](/worlds/#bedrock-edition)).
 
 #### Installing a site
 

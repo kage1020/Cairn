@@ -3,15 +3,15 @@ title: "Tutorial"
 description: Build up from a single cottage to a themed tower, a house of several rooms, a redstone gatehouse, and a village.
 ---
 
-This page walks through the [examples](/examples/), one idea at a time. Read it top to bottom, since
-each section builds on the one before it.
+This page builds up from one cottage to a village, one idea at a time, so read it top to bottom.
+[Install `cairn`](/install/) first, or paste the listings into the [playground](/playground/).
 
-> The `cairn compile` commands on this page run with the current compiler.
+Every listing is a whole file. Save it under the name given, in any folder, and run the commands
+under it in that folder.
 
 ## 1. A cottage
 
-[`cottage.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cottage.crn) is a complete
-Cairn build.
+Save this as `cottage.crn`:
 
 ```
 @cairn 2026.06
@@ -31,23 +31,32 @@ struct cottage size=9x7
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
-Compile it for either edition:
+Compile it for the Minecraft you play. `--target` is its version, and `cairn info cottage.crn` lists
+the ones Cairn builds for:
 
 ```sh
-cairn compile examples/cottage.crn --edition java    --target 1.21.4
-cairn compile examples/cottage.crn --edition bedrock --target 1.21.40
+cairn compile cottage.crn --edition java    --target 1.21.4
+cairn compile cottage.crn --edition bedrock --target 1.21.60
 ```
 
-`cairn install` puts the Java build into a world saved by 1.21.4, where
-`/place template minecraft:cottage` builds it:
+The first line writes `cottage.nbt`, which Java loads, and the second `cottage.mcstructure`, which
+Bedrock loads. [Put it in your world](/worlds/) takes either of them into the game. On Java that is
+one more command, with your world's folder, and `/place template minecraft:cottage` in the game:
 
 ```sh
-cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
+cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
 ```
 
-Into a world saved by another release, `cairn install` refuses the file and names the `--target`
-to recompile at, where one fits
-([Versioning and Editions](/spec/versioning-editions/#cross-version-application)).
+That is where Linux keeps worlds. The folder is `%APPDATA%\.minecraft\saves` on Windows and
+`~/Library/Application Support/minecraft/saves` on macOS.
+
+**Check as you write.** `cairn check` reports what is wrong, what would be valid and how to fix it,
+and writes nothing. `cairn lower` draws each layer of the build in the terminal:
+
+```sh
+cairn check cottage.crn --edition java --target 1.21.4
+cairn lower cottage.crn
+```
 
 **The source never picks the Minecraft version.** It lives in `--target`, and `--edition` is
 required alongside it. What the source *may* declare is `@requires`, a floor on what the target has
@@ -76,30 +85,33 @@ panes' connections: each pane joins the wall on either side of it.
 
 ## 2. Abstract materials and levels
 
-[`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) adds
-four ideas to the same shape.
+A tower adds four ideas to the same shape. Save it as `keep.crn`:
 
 ```
 theme keep_dark:
   slot floor -> @floor.wood.broadleaf   # abstract token
   slot wall  -> @wall.stone.cobble
-  slot trim  -> @wood.dark
   slot roof  -> @roof.dark_wood
 
 struct keep size=11x9
-  floor  id=base   mat_slot=floor
-  walls  id=shell  mat_slot=wall height=5
-  roof   id=roof   kind=gable mat_slot=roof overhang=1
+  floor  mat_slot=floor
+  walls  mat_slot=wall height=5
+  roof   kind=gable mat_slot=roof overhang=1
 
   level id=floor1 y=0
-    ...
+    door   side=front at=center
+    window side=front y=2 offset=2 size=2x2
     staircase id=flight at=inside.back offset=2
 
   level id=floor2 y=5
-    floor  id=boards mat_slot=floor
-    walls  id=upper class=outer mat_slot=wall height=4
-    window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
+    floor  mat_slot=floor
+    walls  mat_slot=wall height=4
+    window side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
+```
+
+```sh
+cairn compile keep.crn --edition java --target 1.21.4
 ```
 
 **Two kinds of token.** `@oak_planks` is a *canonical block token*, a specific meaning that can
@@ -124,13 +136,21 @@ Read on: [Materials and Themes](/spec/materials-themes/),
 
 ## 3. Rooms
 
-[`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) splits one floor
-into a hall, a bedroom and a kitchen.
+A bungalow splits one floor into a hall, a bedroom and a kitchen. Save it as `bungalow.crn`:
 
 ```
+theme bright:
+  slot floor  -> @oak_planks
+  slot wall   -> @white_terracotta
+  slot inner  -> @birch_planks
+  slot roof   -> @smooth_stone_slab
+  slot glass  -> @glass_pane
+  slot spring -> @birch_stairs
+
 struct bungalow size=13x9
   floor  mat_slot=floor
   walls  mat_slot=wall height=4
+  roof   kind=flat mat_slot=roof overhang=1
   door   id=entry side=front at=center
 
   fill id=across  from=1,1,4 to=11,4,4 mat_slot=inner
@@ -140,6 +160,13 @@ struct bungalow size=13x9
   window side=between offset=1 y=3 size=1x1 mat_slot=glass
   arch   id=kitchen from=8,1,4 to=10,3,4 mat_slot=spring
 ```
+
+```sh
+cairn compile bungalow.crn --edition java --target 1.21.4
+```
+
+[`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) in the examples
+is the same house with its furniture.
 
 **An inner wall is a `fill` one cell thick.** `from=` and `to=` are the corners of its box, as
 `x,y,z` from the corner of the floor where the back and left walls meet: `y=0` is the floor, so a
@@ -156,29 +183,44 @@ Read on: [Syntax](/spec/syntax/#54-selectors).
 
 ## 4. More than one box
 
-`size=` is one rectangle.
-[`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) is an L with a tower
-at its corner, and gives each box a `level` of its own.
+`size=` is one rectangle. This manor is an L with a tower at its corner, and gives each box a
+`level` of its own. Save it as `manor.crn`:
 
 ```
+theme slate:
+  slot floor -> @spruce_planks
+  slot wall  -> @calcite
+  slot keep  -> @stone_bricks
+  slot roof  -> @deepslate_tile_stairs
+  slot glass -> @glass_pane
+
 struct manor size=19x14
   level id=hall at=4,0,0 size=15x8
     floor  mat_slot=floor
-    walls  class=frame mat_slot=wall height=5
+    walls  mat_slot=wall height=5
     roof   kind=gable mat_slot=roof overhang=1
-    door   id=entry side=front offset=5 mat_slot=door
-    ...
+    door   side=front offset=5
+
   level id=wing at=12,0,6 size=7x8
     floor  mat_slot=floor
-    walls  class=frame mat_slot=wall height=4
+    walls  mat_slot=wall height=4
     roof   kind=gable mat_slot=roof overhang=1
-    ...
+    window side=front offset=2 y=2 size=3x2 mat_slot=glass
+
   level id=tower at=0,0,1 size=6x6
+    floor  mat_slot=floor
     walls  mat_slot=keep height=6
     ladder at=inside.left offset=1 to_level=lookout
-    ...
+
   level id=lookout at=0,6,1 size=6x6
-    ...
+    floor  mat_slot=floor
+    walls  mat_slot=keep height=4
+    roof   kind=hip mat_slot=roof overhang=1
+    window side=left offset=2 y=2 size=2x2 mat_slot=glass
+```
+
+```sh
+cairn compile manor.crn --edition java --target 1.21.4
 ```
 
 **`level at=x,y,z size=WxH` is a box of its own.** `at=` is its low corner: how far right of the
@@ -199,10 +241,13 @@ Read on: [Compilation Model](/spec/compilation/#a-level-on-its-own-footprint).
 
 ## 5. Redstone as a signal graph
 
-Instead of placing dust and repeaters, you declare what depends on what.
-[`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn):
+Instead of placing dust and repeaters, you declare what depends on what. Save this as
+`gatehouse.crn`:
 
 ```
+theme entry:
+  slot wall -> @oak_planks
+
 struct gatehouse size=7x5
   floor mat_slot=wall
   walls class=outer mat_slot=wall height=3
@@ -220,6 +265,10 @@ struct gatehouse size=7x5
   assert truth(sig.step, sig.exit -> sig.open) { 00->0; 01->1; 10->1; 11->1 }
   assert latency(sig.step -> sig.open) <= 3
   assert always(sig.step -> eventually sig.open within 3)
+```
+
+```sh
+cairn compile gatehouse.crn --edition java --target 1.21.4
 ```
 
 **A plate outside a wall stands under the roof's overhang.** `at=front.outside` takes the cell in
@@ -264,10 +313,15 @@ Read on: [Redstone](/spec/redstone/).
 
 ## 6. Several buildings
 
-Once one cottage works, reuse it.
-[`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn):
+Once one cottage works, reuse it. Save this as `village.crn`:
 
 ```
+theme medieval:
+  slot floor -> @oak_planks
+  slot wall  -> @cobblestone
+  slot roof  -> @spruce_stairs
+  slot glass -> @glass_pane
+
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
   walls  id=walls class=outer mat_slot=wall height=4
@@ -302,13 +356,13 @@ village is built at once. Compile the village for the release that saved the wor
 files with the lockfile beside the source:
 
 ```sh
-cairn compile examples/village.crn --edition java --target 1.21.4 --out village
-cairn install village/*.nbt --lock examples/village.crn.lock --world ~/.minecraft/saves/MyWorld
+cairn compile village.crn --edition java --target 1.21.4 --out village
+cairn install village/*.nbt --lock village.crn.lock --world ~/.minecraft/saves/MyWorld
 ```
 
 In the game, stand where the village is to start and run `/reload`, then `/function
-minecraft:hamlet`. On Bedrock, put the files in a behavior pack's `structures` folder and run the
-`/structure load` commands the compile prints.
+minecraft:hamlet`. On Bedrock, put the files in a [behavior pack](/worlds/#bedrock-edition) and run
+the `/structure load` commands the compile prints.
 
 Read on: [Components, Editing, and Multi-building](/spec/components-editing-sites/).
 

@@ -193,6 +193,29 @@ pub fn sources_in(sub: &str, names: &[&str]) -> TempDir {
     dir
 }
 
+/// A fenced block of a page: its language, empty with none, and its text.
+pub struct Block<'a> {
+    pub language: &'a str,
+    pub text: String,
+}
+
+/// Every fenced block of `markdown`, in order.
+pub fn blocks(markdown: &str) -> Vec<Block<'_>> {
+    let mut lines = markdown.lines();
+    let mut blocks = Vec::new();
+    while let Some(line) = lines.next() {
+        if let Some(language) = line.strip_prefix("```") {
+            let mut text = String::new();
+            for line in lines.by_ref().take_while(|line| *line != "```") {
+                text.push_str(line);
+                text.push('\n');
+            }
+            blocks.push(Block { language, text });
+        }
+    }
+    blocks
+}
+
 /// The binary run from `dir` with `argv`, each path as spelled.
 pub fn cairn_in(dir: &Path, argv: &[&str]) -> Run {
     Run::from(
