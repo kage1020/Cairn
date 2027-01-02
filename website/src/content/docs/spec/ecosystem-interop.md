@@ -678,8 +678,8 @@ Other rules:
 
 - A line an import writes carries `origin=imported` ([Materials and Themes
   §7.4](/spec/materials-themes/#74-raw-blocks)), which keeps it apart from first-class design DSL:
-  it sizes the volume and takes the connection states it leaves out from the blocks beside it, as no
-  hand-written raw member does. A lift keeps the mark on what it leaves raw, so the residue stays
+  it takes the connection states it leaves out from the blocks beside it, as no hand-written raw
+  member does. A lift keeps the mark on what it leaves raw, so the residue stays
   explicit.
 - Litematica's regions are kept as provenance rather than flattened. Each that holds a block other
   than `minecraft:air` and `minecraft:structure_void` is a struct of its own, named after the

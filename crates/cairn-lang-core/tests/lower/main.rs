@@ -8,6 +8,7 @@ mod arch;
 mod at_side_walkway;
 mod beam;
 mod bed;
+mod built_height;
 mod chest_block;
 mod circuit_line;
 mod column;

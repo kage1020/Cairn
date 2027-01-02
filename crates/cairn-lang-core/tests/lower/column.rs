@@ -221,66 +221,6 @@ fn a_series_without_a_step_to_space_it_is_refused() {
 }
 
 #[test]
-fn a_column_rising_above_the_struct_is_refused() {
-    assert_eq!(
-        refused("column at=3,1,2 height=9 mat_slot=post"),
-        [(
-            DiagnosticCode::InvalidMember,
-            "column at=3,1,2 height=9 mat_slot=post".to_owned(),
-            "column `at=3,1,2` with `height=9` (its top in row 9) does not fit in the struct \
-             (dims.y=4)"
-                .to_owned(),
-            vec![
-                "the cell's `y` runs from 0 to 3, the struct's top row".to_owned(),
-                "lower the column's `at=` or `height=`, or raise the `walls` to reach its rows"
-                    .to_owned(),
-            ],
-        )],
-    );
-}
-
-#[test]
-fn a_column_rising_above_the_struct_under_a_level_names_the_row_its_top_reaches() {
-    let line = "column at=3,1,2 height=3 mat_slot=post";
-    assert_eq!(
-        refused(&format!("level y=1\n    {line}")),
-        [(
-            DiagnosticCode::InvalidMember,
-            line.to_owned(),
-            "column `at=3,1,2` with `height=3` under `level y=1` (its top in row 4) does not fit \
-             in the struct (dims.y=4)"
-                .to_owned(),
-            vec![
-                "the cell's `y` runs from 0 to 2 under `level y=1`, the struct's top row being 3"
-                    .to_owned(),
-                "lower the column's `at=` or `height=`, or raise the `walls` to reach its rows"
-                    .to_owned(),
-            ],
-        )],
-    );
-}
-
-#[test]
-fn a_column_whose_top_lies_past_the_largest_row_names_the_row_it_reaches() {
-    let line = "column at=1,5,1 height=4294967295 mat_slot=post";
-    assert_eq!(
-        refused(line),
-        [(
-            DiagnosticCode::InvalidMember,
-            line.to_owned(),
-            "column `at=1,5,1` with `height=4294967295` (its top in row 4294967299) does not fit \
-             in the struct (dims.y=4)"
-                .to_owned(),
-            vec![
-                "the cell's `y` runs from 0 to 3, the struct's top row".to_owned(),
-                "lower the column's `at=` or `height=`, or raise the `walls` to reach its rows"
-                    .to_owned(),
-            ],
-        )],
-    );
-}
-
-#[test]
 fn a_series_reaching_past_the_footprint_is_refused() {
     let line = "column at=1,1,2 height=1 repeat=4 step=2,0,0 mat_slot=post";
     assert_eq!(

@@ -100,12 +100,12 @@ fn two_branches_writing_one_cell_never_contest_it() {
 #[test]
 fn an_unpinned_check_reports_a_guarded_lines_finding_from_its_own_edition() {
     let source = bin(
-        "@edition bedrock\n    raw_block mat=minecraft:light_block_15 at=2,9,1\n  \
+        "@edition bedrock\n    raw_block mat=minecraft:light_block_15 at=9,1,1\n  \
          @edition java\n    raw_block mat=minecraft:light at=2,1,1",
     );
     let refused = [(
         "E_INVALID_MEMBER",
-        "raw_block mat=minecraft:light_block_15 at=2,9,1",
+        "raw_block mat=minecraft:light_block_15 at=9,1,1",
     )];
     assert_eq!(unpinned(&source, None), refused);
     assert_eq!(unpinned(&source, Some(Edition::Bedrock)), refused);

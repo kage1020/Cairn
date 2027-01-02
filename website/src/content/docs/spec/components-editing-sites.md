@@ -95,10 +95,10 @@ site's keys, which nothing reads there: each is `W_IGNORED_ARGUMENT` ([Lint
 `facing=` beside a wall's, and `offset=`, `y=` and `facing=` on a `site`'s rows. A line with no
 `use=` or no `at=`, an `at=` of neither form, an `offset=` or `y=` that is not a non-negative
 integer, a `facing=` that is not a compass word, and a def whose cells leave the wall ring or the
-struct's footprint, reach above every row the struct as written reaches, or take a cell a `door`,
-`window` or `arch` holds, which painting it would erase, are each `E_INVALID_MEMBER`, and the def is
-not built there. A def that reaches a row the struct is built short of, because a `walls` or `roof`
-builds nothing, is `W_DEFERRED_MEMBER`, as a `fill` in those rows is. A `use=` that names no `def`
+struct's footprint, or take a cell a `door`, `window` or `arch` holds, which painting it would
+erase, are each `E_INVALID_MEMBER`, and the def is not built there. The def sizes the volume, so the
+struct is at least as tall as its top row ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). A `use=` that names no `def`
 of the file and none of the library's is `E_UNRESOLVED_PLACE_REF`, with the nearest name among both.
 A `def` that a body's `place` names is used, so it draws no `W_UNUSED_DEF`.
 

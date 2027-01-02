@@ -1,0 +1,206 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Theme
+    name: garden
+    body:
+      - kind: Slot
+        slot: floor
+        value:
+          kind: Token
+          value: cobblestone
+      - kind: Slot
+        slot: post
+        value:
+          kind: Token
+          value: spruce_log
+      - kind: Slot
+        slot: roof
+        value:
+          kind: Token
+          value: dark_oak_stairs
+      - kind: Slot
+        slot: finial
+        value:
+          kind: Token
+          value: spruce_fence
+  - kind: Struct
+    name: pavilion
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 7
+            h: 7
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: floor
+      - kind: Generic
+        keyword: column
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 1
+                z: 0
+          - key: height
+            value:
+              kind: Int
+              value: 3
+          - key: repeat
+            value:
+              kind: Int
+              value: 4
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 0
+                z: 0
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: post
+      - kind: Generic
+        keyword: column
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 1
+                z: 6
+          - key: height
+            value:
+              kind: Int
+              value: 3
+          - key: repeat
+            value:
+              kind: Int
+              value: 4
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 0
+                z: 0
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: post
+      - kind: Generic
+        keyword: column
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 1
+                z: 2
+          - key: height
+            value:
+              kind: Int
+              value: 3
+          - key: repeat
+            value:
+              kind: Int
+              value: 2
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 2
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: post
+      - kind: Generic
+        keyword: column
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 2
+          - key: height
+            value:
+              kind: Int
+              value: 3
+          - key: repeat
+            value:
+              kind: Int
+              value: 2
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 2
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: post
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: kind
+            value:
+              kind: Ident
+              value: hip
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: roof
+          - key: overhang
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: finial
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 9
+                z: 3
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 10
+                z: 3
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: finial

@@ -1,0 +1,21 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# An open pavilion: a hip roof on twelve posts, with a finial above it.
+# Demonstrates: a roof that seats on columns where there are no walls, and a
+# member that stands above the roof.
+
+theme garden:
+  slot floor  -> @cobblestone
+  slot post   -> @spruce_log
+  slot roof   -> @dark_oak_stairs
+  slot finial -> @spruce_fence
+
+struct pavilion size=7x7
+  floor  mat_slot=floor
+  column at=0,1,0 height=3 repeat=4 step=2,0,0 mat_slot=post
+  column at=0,1,6 height=3 repeat=4 step=2,0,0 mat_slot=post
+  column at=0,1,2 height=3 repeat=2 step=0,0,2 mat_slot=post
+  column at=6,1,2 height=3 repeat=2 step=0,0,2 mat_slot=post
+  roof   kind=hip mat_slot=roof overhang=1
+  fill   id=finial from=3,9,3 to=3,10,3 mat_slot=finial

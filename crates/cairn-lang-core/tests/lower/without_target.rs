@@ -1134,7 +1134,7 @@ fn a_painting_whose_first_row_waits_is_refused_for_its_own_line_first() {
             pointer("its top row leaves"),
             vec![
                 smaller_or("9x5x9", ", or move it with `at=`"),
-                waiting_rows("rows 1 to 4 wait"),
+                waiting_rows("rows 3 to 4 wait"),
             ],
         ),
         (
@@ -1376,10 +1376,6 @@ fn a_hologram_misplaced_alike_as_either_form_is_reported_once() {
         (
             "at=9,1,9",
             "hologram `at=9,1,9` lies outside the struct's `size=7x7` footprint",
-        ),
-        (
-            "at=1,9,1",
-            "hologram `at=1,9,1` does not fit in the struct (dims.y=5)",
         ),
         (
             "at=3,1,2 offset=1",

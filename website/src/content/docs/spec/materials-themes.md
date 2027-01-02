@@ -344,15 +344,15 @@ stands as a lone post to the wall under it
 ([Blockstate Model §6.1](/spec/blockstate/#connections)).
 A raw block over one half of a `door` or a `bed` replaces that half, and the game then drops the
 other; the line asks for that block, so nothing warns. Two raw members writing one cell contest it
-in their phase, and the later line wins with `W_PHASE_CONFLICT`. A raw member does not size the
-volume unless `origin=imported` marks it (below). As with a `fill`, a cell outside the footprint, or
-above every row the struct as written reaches, is `E_INVALID_MEMBER`, and a cell in a row the struct
-reaches but does not build is `W_DEFERRED_MEMBER`.
+in their phase, and the later line wins with `W_PHASE_CONFLICT`. A raw member sizes the
+volume as a `fill` does: the struct is at least as tall as the highest row it names ([Compilation
+Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). A cell outside the
+footprint is `E_INVALID_MEMBER`.
 
 A `mat=` that is missing or not a block id is `E_INVALID_MEMBER`. That includes `@stone`, a
 canonical token, which a slot binds. So is an `at=`, `from=` or `to=` that is missing or not a
-triple. The `mat=` is judged whether or not the cells build, so a raw member deferred for its row,
-or refused for a cell outside the struct, still gets the finding its `mat=` earns.
+triple. The `mat=` is judged whether or not the cells build, so a raw member refused for a cell
+outside the footprint still gets the finding its `mat=` earns.
 
 A raw member may stand outside an `@edition` guard. Raw ids are edition-specific by nature, and the
 check at the pinned target keeps an unguarded one honest: `minecraft:light` builds on Java and is
@@ -377,9 +377,7 @@ another `raw_repeat` included ([Syntax §5.2](/spec/syntax/#52-nesting)). It may
 `level`, whose `y=` every copy takes, and under an `@edition` guard, which keeps every copy to its
 edition's build. Each copy is the raw member moved by its offset, and the member is judged by its
 last copy, which is the farthest on every axis since no step is negative: a member whose last copy
-lies outside the footprint or above every row the struct as written reaches is `E_INVALID_MEMBER`,
-one whose last copy lies in a row the struct reaches but does not build is `W_DEFERRED_MEMBER`, and
-either way no copy is built. Copies of one member that overlap contest nothing, so they raise no
+lies outside the footprint is `E_INVALID_MEMBER`, and no copy is built. Copies of one member that overlap contest nothing, so they raise no
 `W_PHASE_CONFLICT`, while a copy and another line still contest their cells. A `raw_repeat` with no
 `count=` or `step=`, a `count=` that is not a positive integer, a `step=` that is not a triple, a
 `step=0,0,0` over more than one copy, or no raw member under it is `E_INVALID_MEMBER`, and none of
@@ -389,11 +387,8 @@ of them drops the repeat too ([Versioning and Editions
 of its own, so a `mat_slot=` on its line is `W_IGNORED_ARGUMENT`.
 
 `origin=imported` marks a raw member `cairn import` wrote ([Ecosystem Interop
-§12.4](/spec/ecosystem-interop/#124-import-stamping-and-pitfalls)), and changes two things. The
-member sizes the volume: the struct is at least as tall as the highest row it, or its `raw_repeat`'s
-last copy, names, so an import is as tall as the file it came from ([Compilation Model
-§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). And its block takes the
-connection states its `mat=` leaves out from the blocks beside it, as a material's block does, while
-a state its `mat=` writes is kept ([Blockstate Model §6.1](/spec/blockstate/#connections)).
-Everything else above holds of it. `origin=` takes only `imported`, and any other value is
+§12.4](/spec/ecosystem-interop/#124-import-stamping-and-pitfalls)), and changes one thing. Its block
+takes the connection states its `mat=` leaves out from the blocks beside it, as a material's block
+does, while a state its `mat=` writes is kept ([Blockstate Model
+§6.1](/spec/blockstate/#connections)). Everything else above holds of it. `origin=` takes only `imported`, and any other value is
 `E_INVALID_MEMBER`: the mark says where a line came from, and a line written by hand leaves it out.

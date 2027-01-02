@@ -8,7 +8,7 @@ use crate::furniture::{self, Placed};
 use crate::intent::{DefIr, Member, MemberRole};
 
 use crate::block_array::Bbox;
-use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
+use crate::block_array::args::diag_invalid_member;
 use crate::block_array::geometry::Declared;
 use crate::block_array::joins::{Compass, Face};
 use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
@@ -20,7 +20,7 @@ use super::fixture::{
     Anchor, AnchorForms, Fixture, INTERIOR_NEEDS, Refusal, anchor_in, coordinate, thin_axes,
     thin_growth, thin_sizes,
 };
-use super::members::{MemberState, RowFit, SlotReader, StructCtx, resolve_slot_state, side_name};
+use super::members::{MemberState, SlotReader, StructCtx, resolve_slot_state, side_name};
 use super::turn::Turn;
 
 /// How a `place` line's findings name it.
@@ -65,8 +65,8 @@ pub(super) fn fill_place(
         .scope
         .and_then(|scope| scope.placed.get(&member.span.start));
     // The library's theme binds every slot its defs read, so a body with no theme still builds it.
-    let theme_missing = ctx.theme_missing && !placing.library;
-    let reader = if placing.library {
+    let theme_missing = ctx.theme_missing && !placing.library();
+    let reader = if placing.library() {
         SlotReader::Library(&placing.def.name)
     } else {
         SlotReader::Line
@@ -81,7 +81,7 @@ pub(super) fn fill_place(
             &mut raised,
             theme_missing,
         );
-        if placing.library {
+        if placing.library() {
             // A library line is no line of the file, so its findings stand on the `place`.
             for finding in &mut raised {
                 if finding.span == fill.span {
@@ -96,7 +96,7 @@ pub(super) fn fill_place(
         let index = palette.intern(stand.turn.state(&state));
         // A library line's start is an offset into the library's source, which may equal the start
         // of a line of the file an edit selects.
-        let line = (!placing.library).then_some(fill.span.start);
+        let line = (!placing.library()).then_some(fill.span.start);
         for cell in cells {
             canvas.paint_from_line(cell, line, || index);
         }
@@ -116,12 +116,107 @@ pub(super) fn reads_a_slot(member: &Member, defs: &[DefIr]) -> bool {
     member.read_slot().is_some() || places_a_file_def()
 }
 
+/// The highest row the def a body's `place` line names takes above its `level`, or `None` for a
+/// line that names no row or a def no body builds.
+pub(super) fn def_top(member: &Member, defs: &[DefIr]) -> Option<u64> {
+    let base = match member.arguments.get("at").map(|at| &at.value.kind)? {
+        ValueKind::Coord { y, .. } => *y,
+        ValueKind::DotRef(_) => u64::from(member.nonneg_u32("y")?),
+        _ => return None,
+    };
+    let placed = furniture::placed(member.used_def()?, defs)?;
+    let boxes = fills_of(member, placed).ok()?;
+    let top = boxes.iter().map(|(_, fill)| fill.corners().1.1).max()?;
+    Some(base.saturating_add(u64::from(top)))
+}
+
+fn is_library(placed: Placed<'_>) -> bool {
+    matches!(placed, Placed::Library(_))
+}
+
+/// Each line of the def `placed` that the `place` line `member` names with the box it fills, or
+/// the refusal of a def a body cannot build.
+fn fills_of<'a>(member: &Member, placed: Placed<'a>) -> Result<Vec<FillBox<'a>>, Refusal> {
+    let def = placed.def();
+    let name = &def.name;
+    let Some(size) = &def.size else {
+        return Err(Box::new(diag_invalid_member(
+            member,
+            format!("def `{name}` declares no `size=`, so nothing says how much floor it takes"),
+            vec![format!("give it a footprint, as in `def {name} size=1x1:`")],
+        )));
+    };
+    let (w, d) = (size.w.get(), size.h.get());
+    let refuse = |line: &Member, what: &str| not_buildable(member, placed, line, what);
+    let mut boxes = Vec::with_capacity(def.members.len());
+    for line in &def.members {
+        let fills = matches!(line.role, MemberRole::Fill) && !line.pours_fluid();
+        if !fills || line.read_slot().is_none() {
+            let what = if fills {
+                "a `fill` with no `mat_slot=`".to_owned()
+            } else if matches!(line.role, MemberRole::Fill) {
+                "a water `fill`".to_owned()
+            } else {
+                format!("a `{}` line", line.role.keyword())
+            };
+            return Err(refuse(line, &what));
+        }
+        let corner = |key: &str| match line.arguments.get(key).map(|raw| &raw.value.kind) {
+            Some(ValueKind::Coord { x, y, z }) => {
+                let at = |v: u64| u32::try_from(v).ok();
+                Some((at(*x)?, at(*y)?, at(*z)?))
+            }
+            _ => None,
+        };
+        let (Some(from), Some(to)) = (corner("from"), corner("to")) else {
+            return Err(refuse(
+                line,
+                "a `fill` whose `from=` and `to=` are not two coordinate triples",
+            ));
+        };
+        let fill = CellBox::spanning(from, to);
+        let (_, high) = fill.corners();
+        if high.0 >= w || high.2 >= d {
+            return Err(refuse(
+                line,
+                &format!("a `fill` reaching past its {w}x{d} footprint"),
+            ));
+        }
+        boxes.push((line, fill));
+    }
+    Ok(boxes)
+}
+
+/// The refusal of the `place` line `member` for the `line` of the def `placed` no body builds, which
+/// `what` names.
+fn not_buildable(member: &Member, placed: Placed<'_>, line: &Member, what: &str) -> Refusal {
+    let mut finding = diag_invalid_member(
+        member,
+        format!(
+            "def `{}` holds {what}, which a def placed in a body cannot build",
+            placed.def().name
+        ),
+        vec![
+            "a def placed in a body is built from `fill` lines that each write a `mat_slot=` and \
+             a box inside its footprint; a def of any other line is placed from a `site`"
+                .to_owned(),
+        ],
+    );
+    // A library line is no line of the file, so no note can point at it.
+    if !is_library(placed) {
+        finding.notes.push(DiagnosticNote {
+            span: Some(line.span.clone()),
+            message: "the line it cannot build".to_owned(),
+        });
+    }
+    Box::new(finding)
+}
+
 /// One `place` line and the def it builds, as each step of building it reads them.
 struct Placing<'a> {
     member: &'a Member,
+    placed: Placed<'a>,
     def: &'a DefIr,
-    /// Whether the def is the furniture library's.
-    library: bool,
     /// The def's `(width, depth)` before it turns.
     footprint: (u32, u32),
     /// The `y` of the `level` the line stands under.
@@ -182,8 +277,8 @@ impl<'a> Placing<'a> {
         let def = placed.def();
         Some(Self {
             member,
+            placed,
             def,
-            library: matches!(placed, Placed::Library(_)),
             footprint: def
                 .size
                 .as_ref()
@@ -193,13 +288,16 @@ impl<'a> Placing<'a> {
         })
     }
 
+    /// Whether the def is the furniture library's.
+    fn library(&self) -> bool {
+        is_library(self.placed)
+    }
+
     /// Where the def stands and the body cells each of its lines paints, or the finding that
     /// leaves it unbuilt.
     fn built(&self, canvas: &MemberCanvas<'_>) -> Result<(Stand, Painted<'a>), Refusal> {
-        let boxes = self.buildable()?;
+        let boxes = fills_of(self.member, self.placed)?;
         let stand = self.stand()?;
-        // Before any cell is listed, so a def as tall as a `u32` costs nothing.
-        self.fits_the_rows(&boxes, &stand)?;
         let painted: Painted<'a> = boxes
             .iter()
             .map(|&(line, fill)| {
@@ -209,83 +307,6 @@ impl<'a> Placing<'a> {
             .collect();
         self.clear_of_openings(&painted, canvas)?;
         Ok((stand, painted))
-    }
-
-    /// Each line of the def with the box it fills, or the refusal of a def a body cannot build.
-    fn buildable(&self) -> Result<Vec<FillBox<'a>>, Refusal> {
-        let def = self.def;
-        let name = &def.name;
-        if def.size.is_none() {
-            return Err(Box::new(diag_invalid_member(
-                self.member,
-                format!(
-                    "def `{name}` declares no `size=`, so nothing says how much floor it takes"
-                ),
-                vec![format!("give it a footprint, as in `def {name} size=1x1:`")],
-            )));
-        }
-        let (w, d) = self.footprint;
-        let mut boxes = Vec::with_capacity(def.members.len());
-        for line in &def.members {
-            let fills = matches!(line.role, MemberRole::Fill) && !line.pours_fluid();
-            if !fills || line.read_slot().is_none() {
-                let what = if fills {
-                    "a `fill` with no `mat_slot=`".to_owned()
-                } else if matches!(line.role, MemberRole::Fill) {
-                    "a water `fill`".to_owned()
-                } else {
-                    format!("a `{}` line", line.role.keyword())
-                };
-                return Err(self.not_buildable(line, &what));
-            }
-            let corner = |key: &str| match line.arguments.get(key).map(|raw| &raw.value.kind) {
-                Some(ValueKind::Coord { x, y, z }) => {
-                    let at = |v: u64| u32::try_from(v).ok();
-                    Some((at(*x)?, at(*y)?, at(*z)?))
-                }
-                _ => None,
-            };
-            let (Some(from), Some(to)) = (corner("from"), corner("to")) else {
-                return Err(self.not_buildable(
-                    line,
-                    "a `fill` whose `from=` and `to=` are not two coordinate triples",
-                ));
-            };
-            let fill = CellBox::spanning(from, to);
-            let (_, high) = fill.corners();
-            if high.0 >= w || high.2 >= d {
-                return Err(self.not_buildable(
-                    line,
-                    &format!("a `fill` reaching past its {w}x{d} footprint"),
-                ));
-            }
-            boxes.push((line, fill));
-        }
-        Ok(boxes)
-    }
-
-    /// The refusal of the place for the `line` of its def it cannot build, which `what` names.
-    fn not_buildable(&self, line: &Member, what: &str) -> Refusal {
-        let mut finding = diag_invalid_member(
-            self.member,
-            format!(
-                "def `{}` holds {what}, which a def placed in a body cannot build",
-                self.def.name
-            ),
-            vec![
-                "a def placed in a body is built from `fill` lines that each write a `mat_slot=` \
-                 and a box inside its footprint; a def of any other line is placed from a `site`"
-                    .to_owned(),
-            ],
-        );
-        // A library line is no line of the file, so no note can point at it.
-        if !self.library {
-            finding.notes.push(DiagnosticNote {
-                span: Some(line.span.clone()),
-                message: "the line it cannot build".to_owned(),
-            });
-        }
-        Box::new(finding)
     }
 
     /// Where the line stands the def, or the refusal of an `at=`, `offset=`, `y=` or `facing=`
@@ -474,43 +495,6 @@ impl<'a> Placing<'a> {
             turn,
             host_face: None,
         })
-    }
-
-    /// The finding on a def whose top row the body does not reach as built: a refusal above
-    /// every row the struct as written reaches, and a deferral below one.
-    fn fits_the_rows(&self, boxes: &[FillBox<'_>], stand: &Stand) -> Result<(), Refusal> {
-        let ctx = self.ctx;
-        let base = u64::from(stand.low.1);
-        let top = boxes
-            .iter()
-            .map(|(_, fill)| base.saturating_add(u64::from(fill.corners().1.1)))
-            .max()
-            .unwrap_or(base);
-        let primary = || {
-            format!(
-                "def `{}` placed here reaches row {top}, which does not fit in the struct \
-                 (dims.y={})",
-                self.def.name, ctx.dims.y,
-            )
-        };
-        match ctx.row_fit(top, "these rows", "the def is built") {
-            RowFit::Fits => Ok(()),
-            RowFit::Above => {
-                let mut notes = vec![format!(
-                    "the struct's top row is {}",
-                    ctx.written.height.saturating_sub(1)
-                )];
-                notes.extend(ctx.unread_roof_note());
-                notes
-                    .push("stand the def lower, or raise the `walls` to reach its rows".to_owned());
-                Err(Box::new(diag_invalid_member(self.member, primary(), notes)))
-            }
-            RowFit::Waits(note) => Err(Box::new(diag_deferred_member_noted(
-                self.member,
-                &primary(),
-                &note,
-            ))),
-        }
     }
 
     /// The refusal of a def that takes a cell a `door`, `window` or `arch` holds, which painting
