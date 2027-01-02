@@ -111,6 +111,9 @@ fn report_comparison_limits(structure: &Path, decoded: &DecodedStructure) {
     if let Some(unread) = uncompared(decoded) {
         errln!("note: only blocks are compared, not the {unread} `{structure}` holds");
     }
+    for renamed in &decoded.renamed {
+        errln!("note: `{structure}` is compared as `cairn import` writes it: {renamed}");
+    }
     for loss in &decoded.losses {
         if loss.kind == LossKind::Unspelled {
             errln!(

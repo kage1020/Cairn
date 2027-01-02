@@ -6,8 +6,8 @@ use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, PaletteIndex};
 use cairn_lang_core::transliterate::{TransliterateError, WrittenBody};
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::import::{
-    ImportError, ImportFormat, LossKind, RawImport, SavedVersion, SemanticLoss, StampFit,
-    decode_structure, import_raw,
+    ImportError, ImportFormat, LossKind, RawImport, RenamedBlock, SavedVersion, SemanticLoss,
+    StampFit, decode_structure, import_raw,
 };
 use cairn_lang_formats::java_structure::{build_structure_tag, write_compound_gzip};
 use cairn_lang_formats::litematic::{litematic_files, prepare_litematic};
@@ -15,7 +15,8 @@ use cairn_lang_formats::schem::{prepare_schem, schem_files};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
 use crate::common::{
-    array_of, comparator_array, compile_source, ir_of, litematic_bytes, lower_example,
+    array_of, comparator_array, compile_source, ir_of, litematic_bytes, litematic_bytes_at,
+    lower_example,
 };
 
 fn target(version: &str) -> JavaTarget {
@@ -241,6 +242,135 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
             vec![("E_UNKNOWN_ID", "minecraft:not_a_block")]
         )
     );
+}
+
+/// Each rename `import` made, as `(id, becomes, release, cells)`.
+fn renames(import: &RawImport) -> Vec<(&str, &str, &str, usize)> {
+    import
+        .decoded
+        .renamed
+        .iter()
+        .map(|renamed| {
+            let RenamedBlock {
+                id,
+                becomes,
+                mc_version,
+                cells,
+                ..
+            } = renamed;
+            (id.as_str(), becomes.as_str(), mc_version.as_str(), *cells)
+        })
+        .collect()
+}
+
+#[test]
+fn a_block_an_older_release_spelled_otherwise_is_written_as_the_target_spells_it() {
+    let array = array_of(
+        "path",
+        Dims { x: 4, y: 1, z: 1 },
+        &["minecraft:chain", "minecraft:grass", "minecraft:stone"],
+        &[1, 2, 2, 3],
+    );
+    let import = imported(
+        &nbt_bytes(&array, "1.21.4", 3578),
+        ImportFormat::Nbt,
+        "path.nbt",
+    );
+    assert!(
+        import.transliteration.source.ends_with(
+            "\n\
+             struct path size=4x1\n  \
+               raw_block mat=minecraft:chain at=0,0,0 origin=imported\n  \
+               raw_fill mat=minecraft:short_grass from=1,0,0 to=2,0,0 origin=imported\n  \
+               raw_block mat=minecraft:stone at=3,0,0 origin=imported\n"
+        ),
+        "{}",
+        import.transliteration.source
+    );
+    assert_eq!(
+        renames(&import),
+        [("minecraft:grass", "minecraft:short_grass", "1.20.3", 2)]
+    );
+    let later = imported(
+        &nbt_bytes(
+            &array_of(
+                "chain",
+                Dims { x: 1, y: 1, z: 1 },
+                &["minecraft:chain"],
+                &[1],
+            ),
+            "1.21.4",
+            4440,
+        ),
+        ImportFormat::Nbt,
+        "chain.nbt",
+    );
+    assert_eq!(
+        renames(&later),
+        [("minecraft:chain", "minecraft:iron_chain", "1.21.9", 1)]
+    );
+}
+
+#[test]
+fn a_file_from_before_1_13_keeps_the_ids_it_stores() {
+    let array = array_of(
+        "turf",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:grass"],
+        &[1],
+    );
+    let error = import_raw(
+        nbt_bytes(&array, "1.20.4", 1343).as_slice(),
+        ImportFormat::Nbt,
+        "turf.nbt",
+    )
+    .expect_err("1.12's `grass` is the grass block");
+    assert!(
+        matches!(
+            &error,
+            ImportError::Transliterate(TransliterateError::Refused { source, .. })
+                if source.contains("raw_block mat=minecraft:grass at=0,0,0")
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_litematic_and_a_schematic_are_respelled_too_a_rename_counted_once_over_every_region() {
+    let chains = |name: &str, x: u32| {
+        array_of(
+            name,
+            Dims { x, y: 1, z: 1 },
+            &["minecraft:chain"],
+            &vec![1; x as usize],
+        )
+    };
+    let (left, right) = (chains("left", 2), chains("right", 3));
+    let saved = JavaTarget {
+        mc_version: "1.21.8".to_owned(),
+        data_version: 4440,
+    };
+    let litematic = litematic_bytes_at(
+        &[("left", (0, 0, 0), &left), ("right", (4, 0, 0), &right)],
+        &saved,
+    );
+    let ir = ir_of(left);
+    let mut schem = Vec::new();
+    prepare_schem(schem_files(&ir).remove(0), &saved)
+        .expect("the file prepares")
+        .write_gzip(&mut schem)
+        .expect("the file writes");
+    for (bytes, format, cells) in [
+        (litematic, ImportFormat::Litematic, 5),
+        (schem, ImportFormat::Schem, 2),
+    ] {
+        let import = imported(&bytes, format, &format!("old.{}", format.extension()));
+        assert_eq!(
+            renames(&import),
+            [("minecraft:chain", "minecraft:iron_chain", "1.21.9", cells)],
+            "{format:?}"
+        );
+    }
 }
 
 #[test]

@@ -846,6 +846,21 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
 ///
 /// When an array does not write as a region, or two regions share a name.
 pub fn litematic_bytes(regions: &[(&str, (i32, i32, i32), &BlockArray)]) -> Vec<u8> {
+    litematic_bytes_at(
+        regions,
+        &resolve_java_target("1.21.4").expect("a shipped target"),
+    )
+}
+
+/// [`litematic_bytes`] saved at `target`.
+///
+/// # Panics
+///
+/// Those of [`litematic_bytes`].
+pub fn litematic_bytes_at(
+    regions: &[(&str, (i32, i32, i32), &BlockArray)],
+    target: &JavaTarget,
+) -> Vec<u8> {
     let file = LitematicFile {
         scope: "site::regions".to_owned(),
         stem: "regions".to_owned(),
@@ -859,9 +874,8 @@ pub fn litematic_bytes(regions: &[(&str, (i32, i32, i32), &BlockArray)]) -> Vec<
             })
             .collect(),
     };
-    let target = resolve_java_target("1.21.4").expect("a shipped target");
     let mut bytes = Vec::new();
-    prepare_litematic(file, &target)
+    prepare_litematic(file, target)
         .expect("the file prepares")
         .write_gzip(&mut bytes)
         .expect("the file writes");

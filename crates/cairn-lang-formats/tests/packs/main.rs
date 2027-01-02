@@ -19,6 +19,7 @@ mod ids_exist;
 mod moved_defaults;
 mod other_edition;
 mod plates;
+mod renames;
 mod respelling;
 mod retired;
 mod signs;

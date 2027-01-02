@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use flate2::Compression;
 use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use tempfile::TempDir;
 
 /// The `cairn` binary cargo built for this test run.
@@ -564,4 +566,27 @@ fn severity_and_code(text: &str) -> Option<(String, String)> {
     let (severity, tail) = text.split_once('[')?;
     let (code, _) = tail.split_once(']')?;
     Some((severity.to_owned(), code.to_owned()))
+}
+
+/// The gzipped `.nbt` at `path` with the bytes that follow its one `tag` overwritten by `value`.
+pub fn with_overwritten(path: &Path, tag: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut body = nbt_body(path);
+    let at = body
+        .windows(tag.len())
+        .position(|window| window == tag)
+        .expect("the tag is in the body")
+        + tag.len();
+    body[at..at + value.len()].copy_from_slice(value);
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    gz.write_all(&body).expect("the body gzips");
+    gz.finish().expect("the gzip finishes")
+}
+
+/// The gzipped `.nbt` at `path` with its `DataVersion` set to `data_version`.
+pub fn with_data_version(path: &Path, data_version: i32) -> Vec<u8> {
+    with_overwritten(
+        path,
+        b"\x03\x00\x0bDataVersion",
+        &data_version.to_be_bytes(),
+    )
 }

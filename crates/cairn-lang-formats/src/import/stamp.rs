@@ -4,9 +4,9 @@
 use std::fmt;
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::StampedFile;
+use cairn_lang_core::block_array::{BlockState, StampedFile};
 
-use crate::registry::{DataVersionEntry, PackView, builtin_pack};
+use crate::registry::{DataVersionEntry, PackView, Renamed, builtin_pack};
 
 /// How the stamped target stands to the version a file was saved at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +78,23 @@ impl ImportStamp {
     /// The registry view of the version stamped.
     pub(super) fn registry(&self) -> PackView<'_> {
         builtin_pack(self.edition).view(Some(&self.mc_version))
+    }
+
+    /// Each spelling the block `state` of the file took on the way to [`Self::mc_version`].
+    pub(super) fn renames(&self, state: &BlockState) -> Vec<Renamed<'_>> {
+        let pack = builtin_pack(self.edition);
+        let stamped = pack
+            .data_versions()
+            .versions
+            .iter()
+            .find(|row| row.mc_version == self.mc_version);
+        match (self.saved, stamped) {
+            (Some(saved), Some(stamped)) => {
+                pack.renames()
+                    .renamed(state, saved.version, stamped.data_version)
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The file `name` that carries this stamp.

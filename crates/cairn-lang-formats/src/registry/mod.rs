@@ -18,6 +18,7 @@ pub mod manifest;
 pub mod materials;
 pub mod meanings;
 pub mod paintings;
+pub mod renames;
 mod respelled;
 mod retired;
 pub mod states;
@@ -56,6 +57,10 @@ pub use manifest::{PackFiles, PackManifest};
 pub use paintings::{
     MAX_PAINTING_SIDE, Painting, PaintingIndex, PaintingRow, PaintingTable, PaintingsCatalog,
     PaintingsError, SUPPORTED_PAINTINGS_SCHEMA,
+};
+pub use renames::{
+    RenameIndex, RenameRow, Renamed, RenamesCatalog, RenamesError, SUPPORTED_RENAMES_SCHEMA,
+    StateChange,
 };
 pub use states::{
     BedrockForm, CanonicalSpelling, DroppedState, EntityStates, NoCanonicalSpelling,
