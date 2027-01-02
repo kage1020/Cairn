@@ -5,7 +5,6 @@ use std::collections::HashSet;
 
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
-use crate::prose::and_list;
 use crate::resolve::{LibraryRow, ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{diag_invalid_member, member_or_slot_span};
@@ -54,8 +53,6 @@ pub(super) struct StructCtx<'a> {
     pub(super) seat: u32,
     /// Rows the tallest roof that draws rises above [`Self::seat`].
     pub(super) rise: u32,
-    /// The `y` extent the own rows of the members that build reach.
-    pub(super) own_rows: u32,
     /// Every row the walls members paint, gaps and all; ports read this same column.
     pub(super) wall_column: WallColumn,
     /// The `(level y, height)` of each `walls` member that paints.
@@ -265,10 +262,11 @@ impl<'a> StructCtx<'a> {
 
     /// Which members keep [`Self::dims`] below the written height.
     pub(super) fn shortfall(&self) -> Shortfall {
+        let written = &self.written;
         Shortfall {
-            walls: !self.written.placed_walls.is_empty() && self.written.seat > self.seat,
-            roof: self.written.rise > self.rise,
-            own: self.written.own_rows > self.own_rows,
+            own: written.own_rows == written.height,
+            walls: !written.placed_walls.is_empty() && written.seat > self.seat,
+            roof: written.rise > self.rise,
         }
     }
 
@@ -310,49 +308,47 @@ pub(super) enum RowFit {
 /// Which members keep the struct built below the struct as written.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Shortfall {
+    /// A member that paints nothing would reach the written height by its own rows.
+    own: bool,
     /// A `walls` member that would reach higher paints nothing.
     walls: bool,
     /// A `roof` that would rise higher draws nothing.
     roof: bool,
-    /// A member whose own rows would reach higher paints nothing.
-    own: bool,
 }
 
 impl Shortfall {
-    /// Each member the missing rows wait on, as a note names it.
-    fn named(self) -> Vec<String> {
-        [
-            (self.walls, "a `walls` member that paints nothing"),
-            (self.roof, "a `roof` that draws nothing"),
-            (self.own, "a `floor` or `fill` that paints nothing"),
-        ]
-        .into_iter()
-        .filter(|(waits, _)| *waits)
-        .map(|(_, name)| name.to_owned())
-        .collect()
-    }
-
     /// The members the missing rows wait on, completing "rows N to M wait on …".
-    pub(super) fn members(self) -> String {
-        and_list(&self.named()).unwrap_or_else(|| "a member that builds nothing".to_owned())
+    pub(super) fn members(self) -> &'static str {
+        match self {
+            Self { own: true, .. } => "a `floor` or `fill` that paints nothing",
+            Self {
+                walls: true,
+                roof: true,
+                ..
+            } => "a `walls` member that paints nothing and a `roof` that draws nothing",
+            Self { roof: true, .. } => "a `roof` that draws nothing",
+            Self { .. } => "a `walls` member that paints nothing",
+        }
     }
 
     /// The note on a member deferred to `rows` the struct as written reaches and the struct built
     /// does not, with `outcome` saying what happens to it then: "the stair is built".
     pub(super) fn note(self, rows: &str, outcome: &str) -> String {
-        let waits = self.named();
         match self {
-            _ if waits.len() > 1 => format!(
-                "{} keep the struct below {rows}; {outcome} once {} build",
-                self.members(),
-                if waits.len() == 2 { "both" } else { "they all" },
-            ),
-            Self { roof: true, .. } => format!(
-                "a `roof` that would rise to {rows} draws nothing; {outcome} once that roof draws"
-            ),
             Self { own: true, .. } => format!(
                 "a `floor` or `fill` that would reach {rows} paints nothing; {outcome} once that \
                  member's material resolves to a block"
+            ),
+            Self {
+                walls: true,
+                roof: true,
+                ..
+            } => format!(
+                "a `walls` member that paints nothing and a `roof` that draws nothing keep the \
+                 struct below {rows}; {outcome} once both build"
+            ),
+            Self { roof: true, .. } => format!(
+                "a `roof` that would rise to {rows} draws nothing; {outcome} once that roof draws"
             ),
             Self { .. } => format!(
                 "a `walls` member that would reach {rows} paints nothing; {outcome} once that \
