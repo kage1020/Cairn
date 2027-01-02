@@ -288,3 +288,31 @@ fn a_themeless_column_or_arch_that_fits_is_built_from_its_default_block() {
         ],
     );
 }
+
+#[test]
+fn a_member_on_the_row_of_a_floor_that_paints_nothing_waits_on_that_floor() {
+    let src = "struct s size=5x5\n  \
+               walls mat_slot=w height=2\n  \
+               level y=4\n    \
+               floor mat_slot=f\n    \
+               pressure_plate at=inside.front offset=2 y=0 mat_slot=p\n";
+    let out = lowered(src);
+    assert_eq!(
+        findings(src, &out),
+        [
+            (DiagnosticCode::NoThemeBound, src.trim_end(), S_HAS_NO_THEME),
+            (
+                DiagnosticCode::DeferredMember,
+                "pressure_plate at=inside.front offset=2 y=0 mat_slot=p",
+                "pressure_plate y=0 under `level y=4` (row 4) does not fit in the struct (dims.y=1)",
+            ),
+        ],
+    );
+    assert_eq!(
+        notes(&out.diagnostics[1]),
+        [
+            "a `floor` or `fill` that would reach this row paints nothing; the plate fits once \
+          that member's material resolves to a block"
+        ],
+    );
+}
