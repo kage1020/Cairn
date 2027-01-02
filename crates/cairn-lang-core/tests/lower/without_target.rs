@@ -639,7 +639,7 @@ fn a_theme_both_editions_bind_is_no_ones_own() {
         "theme t_java:\n  slot wall -> @stone\n\n",
         "theme t_bedrock:\n  slot wall -> @cobblestone\n\n",
         "theme roofs:\n  slot wall -> @stone\n  slot roof -> @oak_stair\n\n",
-        "def house size=5x5:\n  walls mat_slot=wall height=3 to_roof=false\n\n",
+        "def house size=5x5:\n  walls mat_slot=wall height=3\n\n",
         "def hut size=5x5:\n  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof\n\n",
         "site s:\n  place id=a use=house theme=t at=origin\n  \
          place id=b use=hut theme=roofs east_of=a gap=2\n",

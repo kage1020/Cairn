@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, VecDeque};
 use cairn_lang_core::DiagnosticCode;
 use cairn_lang_core::block_array::{Bbox, BlockArray, BlockArrayIr, BlockState};
 
-use crate::common::{findings, lowered, only_structure, same_build, state_at};
+use crate::common::{findings, lowered, notes, only_structure, same_build, state_at};
 
 const THEME: &str = "theme t:\n  \
                      slot floor -> @oak_planks\n  \
@@ -178,7 +178,7 @@ fn to_roof_true_builds_what_a_line_without_the_key_builds() {
         "kind=flat",
     ] {
         let absent = built("7x5", &shell("", roof));
-        let written = built("7x5", &shell("", roof));
+        let written = built("7x5", &shell(" to_roof=true", roof));
         assert_eq!(summary(&absent), Vec::new(), "{roof}");
         assert_eq!(summary(&written), Vec::new(), "{roof}");
         assert!(same_build(&written, &absent), "{roof}");
@@ -392,7 +392,7 @@ fn the_walls_close_the_struct_under_every_roof() {
 }
 
 #[test]
-fn without_the_key_a_gable_a_shed_and_a_wide_eave_are_open() {
+fn with_to_roof_false_a_gable_a_shed_and_a_wide_eave_are_open() {
     for (size, roof, overhang) in [
         ("7x5", "kind=gable", 0),
         ("5x5", "kind=shed slope_to=front", 0),
@@ -497,7 +497,52 @@ fn a_fill_in_a_row_gained_contests_the_walls_cell() {
             .collect::<Vec<_>>(),
         [(DiagnosticCode::PhaseConflict, fill.trim())],
     );
+    assert!(found[0].3.contains(&BY_HAND), "{:?}", found[0].3);
     assert_eq!(state_at(only_structure(&ir), 0, 4, 2).id, "minecraft:glass");
+}
+
+const BY_HAND: &str = "the `walls` rise past their `height=` rows to the roof over them; write \
+                       `to_roof=false` on them to build what stands there by hand";
+
+#[test]
+fn a_gable_end_built_by_hand_before_the_walls_is_kept_by_to_roof_false() {
+    let body = |walls: &str| {
+        format!(
+            "{THEME}struct s size=7x5\n  fill mat_slot=glass from=0,4,1 to=0,4,3\n{}",
+            shell(walls, "kind=gable"),
+        )
+    };
+    let risen = lowered(&body(""));
+    let [found] = &risen.diagnostics[..] else {
+        panic!("{:#?}", risen.diagnostics);
+    };
+    assert_eq!(found.code, DiagnosticCode::PhaseConflict);
+    assert!(notes(found).contains(&BY_HAND), "{found:#?}");
+    assert_eq!(
+        state_at(only_structure(&risen), 0, 4, 2).id,
+        "minecraft:cobblestone"
+    );
+
+    let kept = lowered(&body(" to_roof=false"));
+    assert_eq!(summary(&kept), Vec::new());
+    assert_eq!(
+        state_at(only_structure(&kept), 0, 4, 2).id,
+        "minecraft:glass"
+    );
+}
+
+#[test]
+fn a_fill_in_a_height_row_is_not_told_about_the_roof() {
+    let source = format!(
+        "{THEME}struct s size=7x5\n{}  fill mat_slot=glass from=0,3,2 to=0,3,2\n",
+        shell("", "kind=gable"),
+    );
+    let ir = lowered(&source);
+    let [found] = &ir.diagnostics[..] else {
+        panic!("{:#?}", ir.diagnostics);
+    };
+    assert_eq!(found.code, DiagnosticCode::PhaseConflict);
+    assert!(!notes(found).contains(&BY_HAND), "{found:#?}");
 }
 
 // ------------------------------------------------------------------ where the key is not read
@@ -509,7 +554,7 @@ fn value_of_to_roof(source: &str) -> usize {
 }
 
 /// The primary and notes of the one finding of `source`, a `W_IGNORED_ARGUMENT` on the value of
-/// its first `to_roof=true`, where `source` builds what `bare` builds.
+/// its first `to_roof=`, where `source` builds what `bare` builds.
 fn ignored(source: &str, bare: &str) -> (String, Vec<String>) {
     let (ir, bare) = (lowered(source), lowered(bare));
     assert!(same_build(&ir, &bare), "source:\n{source}");
@@ -523,7 +568,7 @@ fn ignored(source: &str, bare: &str) -> (String, Vec<String>) {
     );
     let found = findings(source, &ir);
     let (_, at, primary, notes) = &found[0];
-    assert_eq!(*at, "true");
+    assert!(["true", "false"].contains(at), "{at}");
     (
         (*primary).to_owned(),
         notes.iter().map(|note| (*note).to_owned()).collect(),
@@ -539,19 +584,26 @@ fn a_struct_that_writes_no_roof_reports_the_key() {
              walls mat_slot=wall height=3{walls}\n"
         )
     };
-    let (primary, notes) = ignored(&body(" to_roof=true"), &body(""));
-    assert_eq!(
-        primary,
-        "`to_roof=true` carries the walls up to a roof, and this struct writes no `roof`; the \
-         value was ignored",
-    );
-    assert_eq!(
-        notes,
-        [
-            "the walls end at the last of their `height=` rows — write a `roof`, or remove the \
-          argument"
-        ],
-    );
+    for (value, does) in [
+        ("true", "carries the walls up to"),
+        ("false", "ends the walls short of"),
+    ] {
+        let (primary, notes) = ignored(&body(&format!(" to_roof={value}")), &body(""));
+        assert_eq!(
+            primary,
+            format!(
+                "`to_roof={value}` {does} a roof, and this struct writes no `roof`; the value was \
+                 ignored"
+            ),
+        );
+        assert_eq!(
+            notes,
+            [
+                "the walls end at the last of their `height=` rows — write a `roof`, or remove the \
+                 argument"
+            ],
+        );
+    }
 }
 
 #[test]
@@ -566,20 +618,28 @@ fn walls_under_another_course_report_the_key() {
              roof  kind=gable mat_slot=roof\n"
         )
     };
-    let closed = " to_roof=true";
-    let (primary, notes) = ignored(&body(closed, closed), &body("", closed));
-    assert_eq!(
-        primary,
-        "`to_roof=true` is read on the walls that end at the wall top, row 4, and these end at \
-         row 2; the value was ignored",
-    );
-    assert_eq!(
-        notes,
-        [
-            "a roof seats on row 4, and the walls that end there rise to it without the key — \
-             remove the argument"
-        ],
-    );
+    for (value, repair) in [
+        (
+            "true",
+            "the walls that end at the wall top rise to the roof without the key — remove the \
+             argument",
+        ),
+        (
+            "false",
+            "write `to_roof=false` on the walls that end at the wall top to leave the rows under \
+             the roof open, or remove the argument",
+        ),
+    ] {
+        let (primary, notes) = ignored(&body(&format!(" to_roof={value}"), ""), &body("", ""));
+        assert_eq!(
+            primary,
+            format!(
+                "`to_roof={value}` is read on the walls that end at the wall top, row 4, and these \
+                 end at row 2; the value was ignored"
+            ),
+        );
+        assert_eq!(notes, ["these walls end at the wall top", repair]);
+    }
 
     // Neither line needs the key: the upper course alone gains the rows under the gable.
     let with = lowered(&body("", ""));

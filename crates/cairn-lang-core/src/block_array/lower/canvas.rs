@@ -192,6 +192,8 @@ pub(super) struct Canvas {
     /// `(overridden, overriding)` member pairs, in the order they are judged, to how many voxels
     /// the second took from each `(before, after)` pair of palette slots.
     pub(super) conflicts: IndexMap<(u32, u32), IndexMap<(PaletteIndex, PaletteIndex), u32>>,
+    /// The highest row each pair of [`Self::conflicts`] met on as it painted.
+    pub(super) met_up_to: HashMap<(u32, u32), u32>,
     /// [`Self::conflicts`] for the frames members lay, which meet only one another.
     pub(super) frame_conflicts: IndexMap<(u32, u32), IndexMap<(PaletteIndex, PaletteIndex), u32>>,
     /// Indexed like [`Self::phases`]: `true` while that member's contests wait on
@@ -232,6 +234,7 @@ impl Canvas {
             phases,
             painted: vec![false; 1],
             conflicts: IndexMap::new(),
+            met_up_to: HashMap::new(),
             frame_conflicts: IndexMap::new(),
             deferred: Vec::new(),
             block_entities: Vec::new(),
@@ -408,16 +411,20 @@ impl Canvas {
         self.owner_of(self.dims.index(pos.0, pos.1, pos.2)?)
     }
 
+    /// The box each entity placed is declared to stand in.
+    pub(super) fn entity_boxes(&self) -> Vec<Bbox> {
+        self.entities
+            .iter()
+            .filter_map(|&(member, _, _)| Some(self.declared(member)?.bbox))
+            .collect()
+    }
+
     /// Leave as the world has it each cell of the base row in the ring `overhang` cells wide round
     /// the footprint that no member builds in (`spec/compilation` "Level grouping and volume
     /// derivation").
     pub(super) fn leave_ground(&mut self, overhang: u32, palette: &mut ScopePalette) {
         let in_ring = |at: u32, side: u32| at < overhang || at >= side - overhang;
-        let entities: Vec<Bbox> = self
-            .entities
-            .iter()
-            .filter_map(|&(member, _, _)| Some(self.declared(member)?.bbox))
-            .collect();
+        let entities = self.entity_boxes();
         let left: Vec<usize> = (0..self.dims.z)
             .flat_map(|z| (0..self.dims.x).map(move |x| (x, 0, z)))
             .filter(|&(x, _, z)| in_ring(x, self.dims.x) || in_ring(z, self.dims.z))
@@ -439,6 +446,16 @@ impl Canvas {
     /// [`Self::owner_at`] for the cell at `index`, as [`Dims::index`] numbers it.
     fn owner_of(&self, index: usize) -> Option<u32> {
         self.owners[index].checked_sub(1)
+    }
+
+    /// Whether the member at `index` of the flattened paint list, the last to paint, put a block or
+    /// an entity anywhere.
+    pub(super) fn built(&self, index: u32) -> bool {
+        self.wrote.get(index as usize).copied().unwrap_or(false)
+            || self
+                .entities
+                .last()
+                .is_some_and(|&(member, _, _)| member == index)
     }
 
     /// Borrow the canvas as the member at `index` of the flattened paint list sees it.
@@ -656,6 +673,8 @@ impl MemberCanvas<'_> {
             });
         } else if before != after || entity_changes {
             canvas.count(overridden, member, before, after);
+            let highest = canvas.met_up_to.entry((overridden, member)).or_default();
+            *highest = pos.1.max(*highest);
         }
         true
     }

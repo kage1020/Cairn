@@ -311,8 +311,8 @@ fn a_member_on_the_row_of_a_floor_that_paints_nothing_waits_on_that_floor() {
     assert_eq!(
         notes(&out.diagnostics[1]),
         [
-            "a `floor` or `fill` that would reach this row paints nothing; the plate fits once \
-          that member's material resolves to a block"
+            "a `floor` that would reach this row builds nothing; the plate fits once every slot it \
+             reads resolves"
         ],
     );
 }

@@ -39,15 +39,15 @@ fn under_level<'a>(
 
 /// What a body's members ask for as written, whether or not they paint or draw.
 #[derive(Debug)]
-pub(super) struct Written {
+pub(super) struct Written<'a> {
     /// Every row the placed `walls` members are written to.
     pub(super) walls: WallColumn,
     /// The `(level y, height)` of each placed `walls` member written with a positive `height=`.
     pub(super) placed_walls: Vec<(u32, u32)>,
     /// The row a roof would seat on: the highest of those rows, or with none the columns'.
     pub(super) seat: u32,
-    /// The `y` extent the members' own rows reach.
-    pub(super) own_rows: u32,
+    /// The keyword of the member whose own rows reach highest, and the `y` extent they reach.
+    pub(super) own: Option<(&'a str, u32)>,
     /// The tallest rise of a roof whose line says its shape.
     pub(super) rise: u32,
     /// The `y` extent of the body with every placed member painted and every roof drawn.
@@ -70,20 +70,20 @@ pub(super) struct Written {
 
 /// The rows a body's members name themselves, painted or not.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct OwnRows {
-    /// The `y` extent they reach, `0` with none.
-    pub(super) extent: u32,
+pub(super) struct OwnRows<'a> {
+    /// The keyword of the member that reaches highest, and the `y` extent it reaches.
+    pub(super) highest: Option<(&'a str, u32)>,
     /// The highest row a `column` takes, `0` with none.
     pub(super) columns: u32,
 }
 
-impl Written {
+impl<'a> Written<'a> {
     /// The struct `members` write on an `interior_w` by `interior_h` footprint, `own` being the rows
     /// they name themselves.
     pub(super) fn of(
         members: &[(Option<u32>, &Member)],
         (interior_w, interior_h): (u32, u32),
-        own: OwnRows,
+        own: OwnRows<'a>,
     ) -> Self {
         let walls = || {
             members
@@ -120,13 +120,13 @@ impl Written {
         let height_with = |rise: u32| {
             1u32.saturating_add(seat)
                 .saturating_add(rise)
-                .max(own.extent)
+                .max(own.highest.map_or(0, |(_, rows)| rows))
         };
         Self {
             walls: WallColumn::from_walls(placed.iter().copied()),
             placed_walls: placed,
             seat,
-            own_rows: own.extent,
+            own: own.highest,
             rise,
             height: height_with(rise),
             reach: height_with(reach_rise),
@@ -142,7 +142,7 @@ impl Written {
     }
 }
 
-impl Written {
+impl Written<'_> {
     /// The struct with its height and reach raised to at least `rows`, the `y` extent it is built
     /// with: a roof can seat on columns over walls that paint nothing.
     pub(super) fn raised_to(self, rows: u32) -> Self {

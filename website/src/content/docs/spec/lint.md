@@ -768,14 +768,14 @@ is still read, so its signal stays in the netlist with no component behind it, a
 so in a note.
 
 A member the struct would have held had another member built is `W_DEFERRED_MEMBER` instead, with a
-note saying which member has the repair: a `walls`, `floor` or `fill` that paints nothing, a `roof`
-that draws nothing, or a `level` that is not placed. That member's finding, or the scope's
-`W_NO_THEME_BOUND`, says why it did not build. A member whose line is wrong too is
-`E_INVALID_MEMBER` all the same, and so is one whose line also writes what the pass does not lower
-yet, so neither hides a line's own fault. A `door`'s material is judged too, whatever refuses or
-defers it, so a refused material is not hidden either. The members under a `level` that is not
-placed are the exception: `E_UNSUPPORTED_NESTING` says that level produces no blocks, and their own
-lines are read once it is placed.
+note saying which member has the repair: a `walls` that paints nothing, a member that names the row
+itself and reads a slot that does not resolve, a `roof` that draws nothing, or a `level` that is not
+placed. That member's finding, or the scope's `W_NO_THEME_BOUND`, says why it did not build. A
+member whose line is wrong too is `E_INVALID_MEMBER` all the same, and so is one whose line also
+writes what the pass does not lower yet, so neither hides a line's own fault. A `door`'s material is
+judged too, whatever refuses or defers it, so a refused material is not hidden either. The members
+under a `level` that is not placed are the exception: `E_UNSUPPORTED_NESTING` says that level
+produces no blocks, and their own lines are read once it is placed.
 
 `E_PARTIAL_BUILD` is the run-level counterpart: a finding above says a scope builds without
 something, and this says a scope the command was asked for did not build at all. A scope that lowers
@@ -968,7 +968,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air` and `minecraft:structure_void`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air` and `minecraft:structure_void`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing
@@ -1562,12 +1562,12 @@ distance, and `at=origin` is anchored absolutely and does not, so `at=origin gap
 silent drop ([§9.3.2](/spec/components-editing-sites/#932-origin-selectors)).
 
 A key that names another member is routed past where its struct does not hold that member for it.
-`walls to_roof=true` is the case: the walls rise to a roof, so on `walls` that end below the wall
-top, where another course and no roof is over them, and in a struct that writes no `roof`, the
-walls are built as they are without the key
-([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)). A struct whose `roof` is
-written and draws nothing raises no finding here: that roof's refusal or deferral is the whole
-repair, and the walls rise once it draws.
+`walls to_roof=` is the case: the walls rise to a roof, so on `walls` that end below the wall top,
+where another course and no roof is over them, and in a struct that writes no `roof`, the walls are
+built as they are without the key ([Compilation Model
+§4.3](/spec/compilation/#43-gable-roof-voxel-rules)). A struct whose `roof` is written and draws
+nothing raises no finding here: that roof's refusal or deferral is the whole repair, and the walls
+rise once it draws.
 
 Where the **selector** names no rule at all (a value the dispatch does not know, or nothing written
 on an axis with no absent arm), no finding is raised here: that member lowers to nothing and its

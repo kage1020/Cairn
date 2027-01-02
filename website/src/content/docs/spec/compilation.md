@@ -151,7 +151,9 @@ Themes](/spec/materials-themes/#selector-bindings)). A column a roof seats on ga
 nothing is gained under a `flat` roof, or under a `hip` with no overhang.
 
 `walls to_roof=false` ends the walls at their `height=` rows and leaves air above them. Past an
-overhang of 1 that air is open to the outside on every side, a hip's included.
+overhang of 1 that air is open to the outside on every side, a hip's included. A gable end built by
+hand with a `fill` stands on those rows, so its `walls` say `to_roof=false`: without it the two
+contest the cells, and `W_PHASE_CONFLICT` names the key.
 
 The rows gained are cells the walls fill and nothing else of theirs. The wall top stays the last of
 the `height=` rows: a roof seats on it, a `beam` at `<side>.top` lies on it, and the volume is the
@@ -161,11 +163,12 @@ it is without them ([Syntax §5.4](/spec/syntax/#54-selectors)).
 
 The `walls` that rise are the ones whose top row is the wall top, in a struct that writes a `roof`.
 `to_roof=true` says so on the line and builds what a line without the key builds. On `walls` that
-end below the wall top, and in a struct that writes no `roof`, no row is gained, and a
-`to_roof=true` is reported as `W_IGNORED_ARGUMENT` ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
-Under a roof that is written and draws nothing no row is gained either, and that roof's own finding
-is the only one. A value that is not `true` or `false` is unreadable: the walls are built as they
-are without the key, and the value is reported as `W_IGNORED_ARGUMENT`.
+end below the wall top, and in a struct that writes no `roof`, no row is gained whatever the key
+says, and a `to_roof=` of either value is reported as `W_IGNORED_ARGUMENT` ([Lint
+§11.3](/spec/lint/#113-error-vs-warning)). Under a roof that is written and draws nothing no row is
+gained either, and that roof's own finding is the only one. A value that is not `true` or `false` is
+unreadable: the walls are built as they are without the key, and the value is reported as
+`W_IGNORED_ARGUMENT`.
 
 **Stair orientation.** Slope rows are `half=bottom, shape=straight` with `facing` pointed at the
 ridge: `south` on the `-z` slope and `north` on the `+z` slope for an x-axis ridge, `east` / `west`
@@ -271,12 +274,14 @@ Each term counts only the members that will paint:
   otherwise.
 
 **A cell no member builds in holds air**, which placing the file writes into the world, so a room is
-cleared of whatever stood there. The ring `overhang` adds round the footprint is the exception on the
-base plane's row: a cell of it that no member builds in, neither a block nor an entity, holds
+cleared of whatever stood there. The ring `overhang` adds round the footprint is the exception on
+the base plane's row: a cell of it that no member builds in, neither a block nor an entity, holds
 `minecraft:structure_void` and stays as the world has it. So a build whose floor is level with the
-ground digs no trench round itself, and keeps the path that leads to its door. The ring's rows above
-hold air, and so do the layers under the base plane, where the circuit counts on it
-([Redstone §14.5](/spec/redstone/#145-place-and-route)).
+ground digs no trench round itself, and keeps the path that leads to its door. It also keeps what an
+earlier build of the same source laid there: a step or a pressure plate the source has since moved
+or dropped stays in the world until it is broken. The ring's rows above hold air, and so do the
+layers under the base plane, where the circuit counts on it ([Redstone
+§14.5](/spec/redstone/#145-place-and-route)).
 
 Members inside a `level` count in each, at their offset: `walls height=3` written directly gives
 `Dims.y = 4`, and the same walls under `level y=5` give `Dims.y = 9` (`1 + 5 + 3`).
@@ -308,8 +313,8 @@ storey does not widen the footprint, and its height does not raise `Dims.y`. The
 every way a member drops out: a `roof` with no `kind=`, a `shed` with no `slope_to=` and a `roof`
 whose `footprint=` or `bounds=` takes a value other than its one
 ([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls`, a
-`floor` or a `fill` whose material does not resolve do not raise `Dims.y`, nor does a line
-refused for a cell outside the footprint.
+`floor` or a `fill` whose material does not resolve do not raise `Dims.y`, nor does a `hologram` or
+a `place` that waits on a theme, nor a line that is refused, whatever it is refused for.
 
 So nothing has to hold a build up to its height. A gate of two `column`s and a `fill` across them
 needs no `walls`, and a chimney, a parapet or a flagpole stands above the roof, which seats where it

@@ -368,7 +368,7 @@ fn footprint(src: &str) -> (String, Vec<String>, usize) {
 
 #[test]
 fn check_refuses_exactly_the_bare_members_that_change_nothing() {
-    const BASE: &str = "struct s size=6x6\n  walls id=shell mat_slot=m height=4 to_roof=false\n";
+    const BASE: &str = "struct s size=6x6\n  walls id=shell mat_slot=m height=4\n";
 
     for (keyword, member, support) in PAINTERS {
         let support_line = if support.is_empty() {
