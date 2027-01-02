@@ -82,8 +82,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  tar@8.1.9:
-    resolution: {integrity: sha512-Plyss5boVYRxjz6MJKWsEvXdCsIHqIheY/E/ZqbNIbsPhh0IBIvfumnSHzjeZT3tNV3k5+37+YR5sGoFi9ZIBg==}
+  tar@8.2.4:
+    resolution: {integrity: sha512-AuMVS/ogNu+hQOm99w0Xp5ploZmO7EbPxXEV7hwy3E5IWj5eRdoO8CaXRdHHhascsTVN7DcGrVTb/YWpOajjiw==}
     engines: {node: '>=22'}
 
   tinyglobby@0.2.17:
@@ -132,7 +132,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.8.6
-      tar: 8.1.9
+      tar: 8.2.4
       tinyglobby: 0.2.17
       undici: 8.14.1
       which: 7.0.0
@@ -147,7 +147,7 @@ snapshots:
 
   semver@7.8.6: {}
 
-  tar@8.1.9: {}
+  tar@8.2.4: {}
 
   tinyglobby@0.2.17:
     dependencies:

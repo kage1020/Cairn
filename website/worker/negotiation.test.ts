@@ -165,6 +165,26 @@ describe("respond", () => {
     });
   });
 
+  it.each([
+    ["/spec/syntax.md", "text/markdown; charset=utf-8"],
+    ["/missing.txt", "text/plain; charset=utf-8"],
+  ])(
+    "labels the 404 page at %s as HTML, whatever type the path's _headers rule gave it",
+    async (path, ruled) => {
+      const page = new Response("<html>page</html>", {
+        status: 404,
+        headers: { "Content-Type": ruled, Vary: "accept-encoding" },
+      });
+      const response = await respond(request(path, html), serving({ files, page }));
+      expect(await snapshot(response)).toEqual({
+        status: 404,
+        contentType: "text/html; charset=utf-8",
+        vary: "accept-encoding, Accept",
+        body: "<html>page</html>",
+      });
+    },
+  );
+
   it("passes a redirect to the trailing-slash URL through untouched", async () => {
     const redirect = new Response(null, { status: 308, headers: { Location: "/introduction/" } });
     const response = await respond(
