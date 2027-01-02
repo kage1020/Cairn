@@ -293,6 +293,16 @@ const PAINTERS: &[(&str, &str, &str)] = &[
     ("column", "column id=post at=2,1,2 height=3", ""),
     ("arch", "arch id=gate from=1,1,0 to=3,2,0", ""),
     (
+        "staircase",
+        "staircase id=up at=inside.back offset=1",
+        "level y=1",
+    ),
+    (
+        "ladder",
+        "ladder id=up at=inside.back offset=1",
+        "level y=1",
+    ),
+    (
         "pressure_plate",
         "pressure_plate id=p at=inside.front offset=1 y=0",
         "",
@@ -421,6 +431,8 @@ fn every_role_is_either_measured_here_or_paints_nothing() {
             | MemberRole::Beam
             | MemberRole::Column
             | MemberRole::Arch
+            | MemberRole::Staircase
+            | MemberRole::Ladder
             | MemberRole::PressurePlate
             | MemberRole::Lever
             | MemberRole::Button

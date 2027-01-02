@@ -142,6 +142,23 @@ items:
                 value:
                   kind: Ident
                   value: trim
+          - kind: Generic
+            keyword: staircase
+            args:
+              - key: id
+                value:
+                  kind: Ident
+                  value: flight
+              - key: at
+                value:
+                  kind: DotRef
+                  value:
+                    - inside
+                    - back
+              - key: offset
+                value:
+                  kind: Int
+                  value: 2
       - kind: Generic
         keyword: level
         args:
@@ -154,6 +171,17 @@ items:
               kind: Int
               value: 5
         children:
+          - kind: Generic
+            keyword: floor
+            args:
+              - key: id
+                value:
+                  kind: Ident
+                  value: boards
+              - key: mat_slot
+                value:
+                  kind: Ident
+                  value: floor
           - kind: Generic
             keyword: walls
             args:

@@ -16,7 +16,7 @@ one part of the language to a file, and the [Tutorial](/tutorial/) walks through
 | File | Shows |
 |---|---|
 | [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | A timber-framed house on a stone footing, under a hip roof: corner posts and frames round the openings from the theme's selector rows, a step round the footing from `stair` bands, the furniture library, and a chimney written as a `def` placed in the body, which is laid after the roof and so comes through it. |
-| [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | Three storeys stacked by `level`, two of stone and a timber lookout: each floor laid by `fill`, slits and openings left unglazed, and a ladder run up one corner by `raw_repeat`. |
+| [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | Three storeys stacked by `level`, two of stone and a timber lookout: a `floor` in each, slits and openings left unglazed, and a `ladder` that climbs to the lookout by its `to_level=`, through the floor between. |
 | [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | A hall with a door at each end and, inside each, a lever under a side table. `xor` makes the two a two-way switch, so either one changes the lamps in the floor. Posts from `column`, and a `def` of the file placed as benches and boards. |
 | [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | A walled garden with no roof: a gateway from `arch`, a basin from a `def`, trees and hedges from `fill`. Its lamps read the sky: `not` turns the daylight sensor's signal into night, and `or` lets the lever under the seat by the gate light them by day. |
 | [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | A strongroom whose iron door opens to one setting of three levers, `and` and `not` making the combination. A `latch` holds the alarm lamp lit from the moment the plate before the jewel is stood on until the combination is set. |
@@ -32,7 +32,7 @@ lockfile lists the origin of each.
 | File | Shows |
 |---|---|
 | [`cottage.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cottage.crn) | The minimum useful build: `struct`, `theme`, slots. |
-| [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) | Abstract material tokens, per-floor `level`, override-promotion. |
+| [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) | Abstract material tokens, per-floor `level`, a `staircase` between the floors, override-promotion. |
 | [`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) | Three rooms on one floor: inner walls from `fill`, a door and a window cut in them by the wall's `id=`, and an `arch` as the wide way into the kitchen. |
 | [`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn) | Logical redstone: signal binding, `circuit` region, assertions. |
 | [`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn) | Multi-building with `site` and topological `connect`. |
@@ -77,7 +77,7 @@ lockfile lists the origin of each.
 | File | Shows |
 |---|---|
 | [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | `place` building every def of the furniture library inside the struct: a hearth between two bookcases with a torch beside it, a table and two chairs under a lantern, a kitchen along one wall and a lectern by the other, with the file's theme laying a cloth on the table. |
-| [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | `edit` lines after the build: a selector with `level=` arching the upper windows, an address glazing the lower ones green, and an `id=` selector hanging the door on its other side. |
+| [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | Two storeys joined by a `staircase`, and `edit` lines after the build: a selector with `level=` arching the upper windows, an address glazing the lower ones green, and an `id=` selector hanging the door on its other side. |
 
 ## Edge cases
 

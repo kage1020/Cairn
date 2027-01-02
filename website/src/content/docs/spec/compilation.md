@@ -10,7 +10,7 @@ phases in this fixed order:
 ```
 massing     floor / walls / fill / column
 envelope    roof / stair / beam
-openings    door / window / arch
+openings    door / window / arch / staircase / ladder
 fixtures    sign / bed / chest / trapdoor / note_block / sensors / actuators / Tier 0 parts /
             painting / item_frame / armor_stand / villager / trade / displays / hologram / spawn /
             place in a body
@@ -264,10 +264,11 @@ Each term counts only the members that will paint:
 - `1`: the base plane, which every struct has.
 - `built`: one more than the highest row a member reaches by rows its own line names, and `0` with
   none. They are the row a `floor` lies on, the box of a `fill` or `raw_fill`, the cells of a
-  `column`, the def a `place` stands in the body, and the one cell any other member's `at=` names as
-  a coordinate triple ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)). The last copy of
-  a `repeat=` or a `raw_repeat` counts, and so does the enclosing level's offset. An `arch` cuts
-  what other members built, so it does not count.
+  `column`, the def a `place` stands in the body, the last step of a `staircase` or `ladder`, and
+  the one cell any other member's `at=` names as a coordinate triple ([Syntax
+  §5.1.1](/spec/syntax/#511-literals-and-separators)). The last copy of a `repeat=` or a
+  `raw_repeat` counts, and so does the enclosing level's offset. An `arch` cuts what other members
+  built, so it does not count.
 - `void`: the layers a `circuit` line reserves under the base plane once the struct's logic lays a
   circuit in them, raising every other row by as many, while a `def` placed in a `site` has its
   origin lowered by as many ([Redstone §14.5](/spec/redstone/#145-place-and-route)), and `0`

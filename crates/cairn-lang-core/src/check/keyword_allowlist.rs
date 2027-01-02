@@ -22,8 +22,13 @@ const INNER_WALL: &str = "a wall between two rooms is a `fill` one cell thick, a
                           from=1,1,4 to=7,4,4 mat_slot=wall`, and `door side=mid at=center` cuts a \
                           door in it";
 
+/// How a body writes the steps between two storeys.
+const WAY_UP: &str = "steps up to the next `level` are a `staircase`, as in `staircase \
+                      at=inside.back offset=2 mat_slot=step`, and a `ladder` takes one cell of the \
+                      wall; `stair kind=stairs` is a band in the overhang outside one";
+
 /// Every [`PartWord`] a `struct` or `def` body answers.
-const PART_WORDS: [PartWord; 3] = [
+const PART_WORDS: [PartWord; 7] = [
     PartWord {
         word: "partition",
         keyword: None,
@@ -38,6 +43,26 @@ const PART_WORDS: [PartWord; 3] = [
         word: "wall",
         keyword: Some("walls"),
         written: INNER_WALL,
+    },
+    PartWord {
+        word: "stairs",
+        keyword: Some("staircase"),
+        written: WAY_UP,
+    },
+    PartWord {
+        word: "stairway",
+        keyword: Some("staircase"),
+        written: WAY_UP,
+    },
+    PartWord {
+        word: "stairwell",
+        keyword: Some("staircase"),
+        written: WAY_UP,
+    },
+    PartWord {
+        word: "steps",
+        keyword: Some("staircase"),
+        written: WAY_UP,
     },
 ];
 

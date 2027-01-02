@@ -1060,6 +1060,8 @@ fn an_edition_guard_completes_its_word_its_edition_and_the_escape_hatches_under_
             "beam",
             "column",
             "arch",
+            "staircase",
+            "ladder",
             "level",
             "pressure_plate",
             "lever",

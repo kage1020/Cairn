@@ -82,6 +82,7 @@ fn without_a_material(member: &Member) -> WithoutAMaterial {
         | MemberRole::Beam
         | MemberRole::Column
         | MemberRole::Arch
+        | MemberRole::Staircase
         | MemberRole::Door
         | MemberRole::PressurePlate
         | MemberRole::Button
@@ -90,7 +91,8 @@ fn without_a_material(member: &Member) -> WithoutAMaterial {
         | MemberRole::Sign
         | MemberRole::Bed => WithoutAMaterial::PaintsAFallback,
         // Each is built from its own tokens, which no `mat_slot=` chooses among.
-        MemberRole::Lever
+        MemberRole::Ladder
+        | MemberRole::Lever
         | MemberRole::Daylight
         | MemberRole::Observer
         | MemberRole::Lamp

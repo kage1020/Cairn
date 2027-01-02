@@ -198,6 +198,8 @@ catalogs declare the same tokens, so a theme that binds only these resolves on e
 | `@beam.default` | The pillar block a `beam` lays when no `mat_slot=` binds one |
 | `@column.default` | The block a `column` stands when no `mat_slot=` binds one |
 | `@arch.default` | The stair an `arch` springs from when no `mat_slot=` binds one |
+| `@staircase.default` | The stair a `staircase` is built from when no `mat_slot=` binds one |
+| `@ladder.default` | The ladder a `ladder` hangs on its wall |
 | `@sign.oak`, `@sign.oak_wall` | The standing sign a `sign` stands, and the wall sign it hangs, when no `mat_slot=` binds one |
 | `@bed.default` | The bed a `bed` lays when no `mat_slot=` binds one, a red one |
 | `@bed.white`, `@bed.orange`, `@bed.magenta`, `@bed.light_blue`, `@bed.yellow`, `@bed.lime`, `@bed.pink`, `@bed.gray`, `@bed.light_gray`, `@bed.cyan`, `@bed.purple`, `@bed.blue`, `@bed.brown`, `@bed.green`, `@bed.red`, `@bed.black` | The bed of each dye's colour |

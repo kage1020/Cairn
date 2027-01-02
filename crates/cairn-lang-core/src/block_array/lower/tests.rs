@@ -1506,6 +1506,10 @@ const SLOT_READERS: &[(&str, &str)] = &[
         "struct s size=3x3\n  arch from=0,0,1 to=1,0,1 mat_slot=a\n",
     ),
     (
+        "staircase",
+        "struct s size=3x3\n  staircase at=inside.front offset=1 mat_slot=s\n  level y=1\n",
+    ),
+    (
         "trapdoor",
         "struct s size=3x3\n  trapdoor at=inside.front offset=1 mat_slot=t\n",
     ),
@@ -1527,6 +1531,10 @@ const SLOT_READERS: &[(&str, &str)] = &[
 /// A themeless struct per keyword whose role reads no `mat_slot=`, `mat_slot=d` on its member;
 /// a misplaced `place` or `connect` still reaches the list the gate reads.
 const SLOT_IGNORERS: &[(&str, &str)] = &[
+    (
+        "ladder",
+        "struct s size=3x3\n  ladder at=inside.front offset=1 mat_slot=d\n  level y=1\n",
+    ),
     (
         "note_block",
         "struct s size=3x3\n  note_block at=1,0,1 mat_slot=d\n",
@@ -4435,8 +4443,9 @@ fn eave_refusal(stair: &str) -> (String, Vec<String>) {
 }
 
 /// The note on a stair refused for its `kind=`.
-const STAIR_KINDS: &str =
-    "write `kind=stairs`, the one stair kind: a band of stairs in the overhang outside a wall";
+const STAIR_KINDS: &str = "write `kind=stairs`, the one stair kind: a band of stairs in the \
+                           overhang outside a wall; steps up to the next `level` are a \
+                           `staircase`";
 
 #[test]
 fn a_stair_without_kind_is_refused() {

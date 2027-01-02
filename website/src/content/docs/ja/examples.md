@@ -12,7 +12,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | ファイル | 内容 |
 |---|---|
 | [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | 石の土台に載った木組みの家と寄棟屋根。テーマのセレクタ行で角の柱と開口の枠を作り、`stair` の帯で土台の周りに段を巡らせ、家具ライブラリの暖炉を置く。煙突は本体に置いた `def` なので屋根のあとに積まれ、屋根を貫く。 |
-| [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | `level` で重ねた 3 層。石の 2 層と木の見張り台のそれぞれに `fill` で床を張り、ガラスを入れない細い窓と開口を開け、`raw_repeat` で角にはしごを通す。 |
+| [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | `level` で重ねた 3 層。石の 2 層と木の見張り台のそれぞれに `floor` で床を張り、ガラスを入れない細い窓と開口を開け、`to_level=` で見張り台を指した `ladder` が途中の床を抜けて登る。 |
 | [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | 両端にドアがあり、それぞれの内側の小卓の下にレバーのある広間。`xor` で 2 つのレバーを切り替えスイッチにするので、どちらを倒しても床のランプが切り替わる。`column` の柱と、ファイル内の `def` を長椅子と卓として置く `place`。 |
 | [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | 屋根のない、壁で囲んだ庭。`arch` の門、`def` の水盤、`fill` の木と生け垣。ランプは空の明るさで点く。`not` で日照センサーの信号を夜の信号に変え、`or` で門の脇の腰掛けの下のレバーから昼間も点けられるようにする。 |
 | [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | 3 つのレバーが決まった 1 通りの並びになったときだけ鉄のドアが開く金庫室。並びは `and` と `not` で書く。宝石の前の感圧板を踏むと警報のランプが点き、`latch` で保持されるので、正しい並びにするまで消えない。 |
@@ -25,7 +25,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | ファイル | 内容 |
 |---|---|
 | [`cottage.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cottage.crn) | 実用的な最小のビルド。`struct`、`theme`、スロット。 |
-| [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) | 抽象マテリアルトークン、階ごとの `level`、上書きによる意図への昇格。 |
+| [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) | 抽象マテリアルトークン、階ごとの `level`、階をつなぐ `staircase`、上書きによる意図への昇格。 |
 | [`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) | 1 つの階に 3 部屋。`fill` の内壁、壁の `id=` を指して切り込むドアと窓、台所へ広く抜ける `arch`。 |
 | [`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn) | 論理で書くレッドストーン。信号の割り当て、`circuit` 領域、アサーション。 |
 | [`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn) | `site` と位置関係で結ぶ `connect` による、複数の建物の配置。 |
@@ -70,7 +70,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | ファイル | 内容 |
 |---|---|
 | [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | 家具ライブラリの `def` をすべて struct の中に組み立てる `place`。2 つの本棚に挟まれ、脇に松明を掛けた暖炉、ランタンの下のテーブルと 2 脚の椅子、片側の壁沿いの台所と、反対側の壁のそばの書見台。ファイルのテーマで、テーブルにクロスを掛ける。 |
-| [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | ビルドの後に書く `edit` の行。`level=` を含むセレクタで上の階の窓をアーチにし、アドレスで下の階の窓を緑のガラスにし、`id=` のセレクタでドアの蝶番を反対側に付け替える。 |
+| [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | `staircase` でつないだ 2 階建てと、ビルドの後に書く `edit` の行。`level=` を含むセレクタで上の階の窓をアーチにし、アドレスで下の階の窓を緑のガラスにし、`id=` のセレクタでドアの蝶番を反対側に付け替える。 |
 
 ## 境界のケース
 

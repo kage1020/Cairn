@@ -155,6 +155,38 @@ identifier is `W_IGNORED_ARGUMENT` and read as if the key were not written. An a
 the volume: a box outside the footprint, or above every row the struct as written reaches, is
 `E_INVALID_MEMBER`, and one in a row the struct reaches but does not build is `W_DEFERRED_MEMBER`.
 
+A `staircase` and a `ladder` climb from the storey they are written in, the body or a `level`, to a
+`level` above it. `at=inside.<side>` names the wall they climb along and `offset=` the cell of it
+they start from, `0` being the wall's left end as seen from outside and its corners being no cell
+inside it. `to_level=` names the level by its `id=`, and without one they climb to the next one up.
+Both start on the row above the base row of their storey and end on the base row of the level they
+climb to, level with a `floor` there. A `staircase` lays one stair a row, each a cell further along
+the wall than the one below and facing the way it climbs: toward the right end of the wall as seen
+from outside, or with `facing=left` toward the left. A `ladder` stands one column of ladder on the
+wall, facing away from it, and a rung with no wall behind it is `W_NO_ATTACHMENT_FACE`
+([Lint](/spec/lint/)).
+
+Both are built in `openings` and cut their own way through the floors. A player climbing from one
+stair to the next takes the three rows over the one they leave, so a staircase MUST have those three
+free over every step but its last, and the two over the last; a ladder MUST have the two over its
+top rung. A `floor` or `fill` in the way, on the base row of the level climbed to or below it, is
+cut to air. In a storey of three rows or fewer so is the floor over the cell the climb starts from,
+the one in front of the first step, or beside it where the wall's corner is in front. Anything else
+in the way, such as a `roof`, a `column`, a step of another `staircase` or `ladder`, or a `fill`
+standing on the floor climbed to, is `E_INVALID_MEMBER`, and so is a step in a cell a `door` opens
+onto. A staircase too long for the wall from its `offset=` is `E_INVALID_MEMBER`, naming the offsets
+it fits from, or the length of wall it needs where it fits from none. So is a line with no
+`offset=`, one whose `at=` is any other anchor, one with no `level` above it, one whose `to_level=`
+names no `level` of the body or one no higher than its own storey, and any other identifier for
+`facing=`. A `facing=` that is no identifier is `W_IGNORED_ARGUMENT` and read as if the key were not
+written.
+
+The staircase's `mat_slot=` names its stair, and a staircase without one is built from the registry
+pack's `@staircase.default`. The block MUST be a stair, one whose id ends in `_stairs`; any other is
+`E_INCOMPATIBLE_MATERIAL`, and the staircase is built from `@staircase.default` beside the error. A
+ladder has one block, the pack's `@ladder.default`, so a `mat_slot=` on its line is
+`W_IGNORED_ARGUMENT`.
+
 A `note_block` sets one note block in the cell its coordinate triple names, `at=x,y,z` ([Syntax
 §5.1.1](/spec/syntax/#511-literals-and-separators)); a note block turns no way, so it takes no wall
 anchor. Its `note=`, a whole number from 0 to 24, and its `instrument=`, the name of an instrument,

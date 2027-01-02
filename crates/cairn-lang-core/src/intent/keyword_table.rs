@@ -14,6 +14,8 @@ pub const KNOWN_KEYWORDS: &[&str] = &[
     "beam",
     "column",
     "arch",
+    "staircase",
+    "ladder",
     "level",
     "pressure_plate",
     "lever",
@@ -193,6 +195,10 @@ pub enum MemberRole {
     Column,
     /// `arch` command, an opening cut through a box and sprung from upside-down stairs.
     Arch,
+    /// `staircase` command, one stair a row along a wall up to the `level` it climbs to.
+    Staircase,
+    /// `ladder` command, one column of ladder on a wall up to the `level` it climbs to.
+    Ladder,
     /// `level` grouping block.
     Level,
     /// `pressure_plate` sensor.
@@ -376,6 +382,8 @@ impl MemberRole {
             | Self::Beam
             | Self::Column
             | Self::Arch
+            | Self::Staircase
+            | Self::Ladder
             | Self::Level
             | Self::PressurePlate
             | Self::Lever
@@ -505,6 +513,8 @@ impl MemberRole {
             Self::Beam => &["kind", "at", "axis"],
             Self::Column => &["at", "height", "repeat", "step"],
             Self::Arch => &["from", "to", "axis", "repeat", "step"],
+            Self::Staircase => &["at", "offset", "facing", "to_level"],
+            Self::Ladder => &["at", "offset", "to_level"],
             Self::Level => &["y"],
             Self::PressurePlate | Self::Lever | Self::Button | Self::Daylight => {
                 &["at", "offset", "y"]
@@ -577,6 +587,8 @@ impl MemberRole {
             | Self::Beam
             | Self::Column
             | Self::Arch
+            | Self::Staircase
+            | Self::Ladder
             | Self::Level
             | Self::PressurePlate
             | Self::Lever
@@ -640,7 +652,8 @@ impl MemberRole {
             | Self::Dispenser
             | Self::RedstoneTorch
             | Self::Sign
-            | Self::Bed => &["facing"],
+            | Self::Bed
+            | Self::Staircase => &["facing"],
             Self::Repeater => &["facing", "delay"],
             Self::Comparator => &["facing", "mode"],
             Self::RedstoneDust => &["connect"],
@@ -651,6 +664,7 @@ impl MemberRole {
             | Self::Roof
             | Self::Column
             | Self::Arch
+            | Self::Ladder
             | Self::Level
             | Self::PressurePlate
             | Self::Lever
@@ -682,7 +696,8 @@ impl MemberRole {
     #[must_use]
     pub fn unread_arguments(&self) -> &'static [UnreadArgument] {
         match self {
-            Self::Lever
+            Self::Ladder
+            | Self::Lever
             | Self::Daylight
             | Self::Observer
             | Self::Lamp
@@ -721,6 +736,7 @@ impl MemberRole {
             | Self::Beam
             | Self::Column
             | Self::Arch
+            | Self::Staircase
             | Self::PressurePlate
             | Self::Button
             | Self::Chest
@@ -809,6 +825,8 @@ impl MemberRole {
             | Self::Beam
             | Self::Column
             | Self::Arch
+            | Self::Staircase
+            | Self::Ladder
             | Self::Level
             | Self::PressurePlate
             | Self::Lever
@@ -876,6 +894,8 @@ pub fn role_of(keyword: &str) -> MemberRole {
         "beam" => MemberRole::Beam,
         "column" => MemberRole::Column,
         "arch" => MemberRole::Arch,
+        "staircase" => MemberRole::Staircase,
+        "ladder" => MemberRole::Ladder,
         "level" => MemberRole::Level,
         "pressure_plate" => MemberRole::PressurePlate,
         "lever" => MemberRole::Lever,

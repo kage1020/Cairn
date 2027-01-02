@@ -150,6 +150,23 @@ structs:
               w: 1
               h: 2
         intent_state: {}
+      - id: hatch
+        address: "ladder@inside.back[0]"
+        role:
+          kind: Ladder
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 7
+          to_level:
+            kind: Ident
+            value: lookout
+        intent_state: {}
       - id: guardroom
         address: "level[0]"
         role:
@@ -161,43 +178,11 @@ structs:
         intent_state: {}
         children:
           members:
-            - id: boards
-              address: "level[0].fill[0]"
+            - address: "level[0].floor[0]"
               role:
-                kind: Fill
+                kind: Floor
               mat_slot: deck
-              arguments:
-                from:
-                  kind: Coord
-                  value:
-                    x: 2
-                    y: 0
-                    z: 1
-                to:
-                  kind: Coord
-                  value:
-                    x: 7
-                    y: 0
-                    z: 7
-              intent_state: {}
-            - id: landing
-              address: "level[0].fill[1]"
-              role:
-                kind: Fill
-              mat_slot: deck
-              arguments:
-                from:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 2
-                to:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 7
+              arguments: {}
               intent_state: {}
             - class: slit
               address: "level[0].window@front[0]"
@@ -250,43 +235,11 @@ structs:
         intent_state: {}
         children:
           members:
-            - id: boards
-              address: "level[1].fill[0]"
+            - address: "level[1].floor[0]"
               role:
-                kind: Fill
+                kind: Floor
               mat_slot: deck
-              arguments:
-                from:
-                  kind: Coord
-                  value:
-                    x: 2
-                    y: 0
-                    z: 1
-                to:
-                  kind: Coord
-                  value:
-                    x: 7
-                    y: 0
-                    z: 7
-              intent_state: {}
-            - id: landing
-              address: "level[1].fill[1]"
-              role:
-                kind: Fill
-              mat_slot: deck
-              arguments:
-                from:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 2
-                to:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 0
-                    z: 7
+              arguments: {}
               intent_state: {}
             - class: lookout
               address: "level[1].walls[0]"
@@ -469,33 +422,3 @@ structs:
           facing:
             kind: Ident
             value: in
-      - address: "raw_repeat[0]"
-        role:
-          kind: RawRepeat
-        arguments:
-          count:
-            kind: Int
-            value: 9
-          step:
-            kind: Coord
-            value:
-              x: 0
-              y: 1
-              z: 0
-        intent_state: {}
-        children:
-          members:
-            - address: "raw_repeat[0].raw_block[0]"
-              role:
-                kind: RawBlock
-              arguments:
-                mat:
-                  kind: BlockId
-                  value: "minecraft:ladder[facing=south]"
-                at:
-                  kind: Coord
-                  value:
-                    x: 1
-                    y: 1
-                    z: 1
-              intent_state: {}
