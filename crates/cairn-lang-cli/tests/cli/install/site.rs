@@ -50,8 +50,13 @@ fn install(saves: &Saves, names: &[&str], flags: &[&str]) -> Run {
     saves.install(&args)
 }
 
+/// The value of `--world`, whose `/` a message keeps on Windows too.
+fn world() -> &'static Path {
+    Path::new("saves/W")
+}
+
 fn data_pack() -> PathBuf {
-    Path::new("saves/W/datapacks/cairn").to_path_buf()
+    world().join("datapacks").join("cairn")
 }
 
 fn function(namespace: &str) -> PathBuf {
@@ -67,7 +72,7 @@ fn a_lock_installs_the_function_that_places_its_site() {
     let saves = compiled(PAIR);
     let run = install(&saves, &[WALKWAY, "far", "near"], &["--namespace", "town"]);
     assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
-    let structures = Path::new("saves/W/generated/town/structures");
+    let structures = world().join("generated").join("town").join("structures");
     assert_eq!(
         run.stdout,
         format!(
