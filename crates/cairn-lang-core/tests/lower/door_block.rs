@@ -18,6 +18,15 @@ fn hut(members: &str) -> String {
     format!("{THEME}struct s size=9x7\n  walls mat_slot=wall height=4\n  {members}\n")
 }
 
+/// The findings of `out` but the `W_DEPRECATED` on each `at=` that names a corner column.
+fn besides_corners<'a>(src: &'a str, out: &'a BlockArrayIr) -> Vec<Finding<'a>> {
+    let mut found = findings(src, out);
+    found.retain(|(code, at, ..)| {
+        (*code, src.contains(&format!("at={at}"))) != (DiagnosticCode::Deprecated, true)
+    });
+    found
+}
+
 /// The door standing in the front wall of [`hut`] at `x`.
 fn front_door(out: &BlockArrayIr, x: u32) -> [String; 2] {
     door_at(only_structure(out), x, 1, 6)
@@ -46,7 +55,7 @@ fn two_doors_side_by_side_are_hinged_on_their_outer_jambs() {
          door side=front at=left\n  door side=front at=right\n"
     );
     let out = lowered(&src);
-    assert_eq!(out.diagnostics, []);
+    assert_eq!(besides_corners(&src, &out), []);
     let ba = only_structure(&out);
     assert_eq!(door_at(ba, 0, 1, 4), oak_door("north", "left"));
     assert_eq!(door_at(ba, 1, 1, 4), oak_door("north", "right"));
@@ -59,7 +68,7 @@ fn three_doors_in_a_row_hinge_the_end_one_away_from_its_neighbour() {
          door side=front at=left\n  door side=front at=center\n  door side=front at=right\n"
     );
     let out = lowered(&src);
-    assert_eq!(out.diagnostics, []);
+    assert_eq!(besides_corners(&src, &out), []);
     let ba = only_structure(&out);
     // The middle door has a door on both sides, so neither neighbour moves its hinge.
     for (x, hinge) in [(0, "left"), (1, "left"), (2, "right")] {
@@ -78,8 +87,9 @@ fn a_door_at_a_wall_end_is_hinged_on_the_jamb_with_wall_on_every_side() {
         ("right", (8, 6), (8, 0), "west"),
     ] {
         for (at, (x, z), hinge) in [("left", left_end, "right"), ("right", right_end, "left")] {
-            let out = lowered(&hut(&format!("door side={side} at={at}")));
-            assert_eq!(out.diagnostics, [], "{side} {at}");
+            let src = hut(&format!("door side={side} at={at}"));
+            let out = lowered(&src);
+            assert_eq!(besides_corners(&src, &out), [], "{side} {at}");
             assert_eq!(
                 door_at(only_structure(&out), x, 1, z),
                 oak_door(facing, hinge),
@@ -129,7 +139,7 @@ fn two_doors_in_one_opening_contest_the_hinge_each_would_build() {
         let src = hut(&format!("{first}\n  {second}"));
         let out = lowered(&src);
         assert_eq!(
-            findings(&src, &out),
+            besides_corners(&src, &out),
             [phase_conflict(second, over_derived, None)],
             "{first} / {second}",
         );
@@ -142,7 +152,7 @@ fn two_doors_in_one_opening_contest_the_hinge_each_would_build() {
     // A written `right` builds what the derived door would have.
     let src = hut(&format!("{derived}\n  door side=front at=left hinge=right"));
     let out = lowered(&src);
-    assert_eq!(out.diagnostics, []);
+    assert_eq!(besides_corners(&src, &out), []);
     assert_eq!(front_door(&out, 0), oak_door("north", "right"));
 }
 
@@ -152,7 +162,7 @@ fn a_window_over_half_a_door_leaves_the_other_half_and_says_so() {
     let src = hut(&format!("door side=front at=left\n  {window}"));
     let out = lowered(&src);
     assert_eq!(
-        findings(&src, &out),
+        besides_corners(&src, &out),
         [phase_conflict(
             window,
             "`window` overwrites 1 voxel that `door` painted in the same phase, so which block \
@@ -279,7 +289,7 @@ fn a_door_its_own_phase_split_is_not_blamed_on_a_later_phase() {
              the build keeps is decided by the order the two lines are written in"
         );
         assert_eq!(
-            findings(&src, &out),
+            besides_corners(&src, &out),
             [phase_conflict(opening, &primary, Some(split))],
             "{later}",
         );
@@ -311,7 +321,7 @@ fn a_written_hinge_and_open_are_built_as_written_and_recorded_as_intent() {
     // At the left corner the derived hinge is `right`, so the written `left` is what is built.
     let src = hut("door side=front at=left hinge=left open=true");
     let out = lowered(&src);
-    assert_eq!(out.diagnostics, []);
+    assert_eq!(besides_corners(&src, &out), []);
     assert_eq!(
         front_door(&out, 0),
         ["lower", "upper"].map(|half| format!(

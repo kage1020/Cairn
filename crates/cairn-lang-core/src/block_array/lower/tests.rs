@@ -2066,7 +2066,7 @@ fn ids_carrying_properties(out: &BlockArrayIr) -> Vec<String> {
 fn roofed(kind: &str, material: &str) -> String {
     format!(
         "{}  slot r -> @{material}\n\n\
-         struct s size=9x7\n  walls mat_slot=w height=4\n  \
+         struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
          roof kind={kind} mat_slot=r overhang=1\n",
         theme_t!("w", ""),
     )
@@ -2122,7 +2122,7 @@ fn a_roof_with_no_material_binding_keeps_the_fallback_silently() {
     let src = theme_t!(
         "w",
         "\n\
-         struct s size=9x7\n  walls mat_slot=w height=4\n  \
+         struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
          roof kind=gable overhang=1\n"
     );
     let out = lowered(src);
@@ -2140,7 +2140,7 @@ fn a_roof_whose_binding_resolves_to_nothing_falls_back_under_the_slots_finding_a
     let src = theme_t!(
         "w",
         "\n\
-         struct s size=9x7\n  walls mat_slot=w height=4\n  \
+         struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
          roof kind=gable mat_slot=nosuchslot overhang=1\n"
     );
     let ir = lower(&parse(src).expect("parse"));
@@ -2161,7 +2161,7 @@ fn a_roof_whose_binding_paints_nothing_falls_back_under_the_bindings_finding_alo
     let roofed = |binding: &str| {
         format!(
             "theme t:\n  slot w -> @cobblestone\n  slot r -> {binding}\n\n\
-             struct s size=9x7\n  walls mat_slot=w height=4\n  \
+             struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
              roof kind=gable mat_slot=r overhang=1\n"
         )
     };
@@ -2207,7 +2207,7 @@ fn a_roof_whose_binding_paints_nothing_falls_back_under_the_bindings_finding_alo
 fn a_roof_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
     let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
                theme t_bedrock:\n  slot w -> @cobblestone\n  slot r -> @birch_stairs\n\n\
-               struct s size=9x7\n  walls mat_slot=w height=4\n  \
+               struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
                roof kind=gable mat_slot=r overhang=1\n";
     let out = lowered(src);
     let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = out
@@ -2445,7 +2445,7 @@ fn an_eave_stair_with_no_binding_falls_back_to_the_stair_id() {
     let src = theme_t!(
         "w",
         "  slot r -> @dark_oak_stairs\n\n\
-         struct s size=9x7\n  walls mat_slot=w height=4\n  \
+         struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
          roof kind=gable mat_slot=r overhang=1\n  \
          stair id=e kind=stairs side=front half=top shape=outer_left\n"
     );
@@ -2488,7 +2488,7 @@ fn a_binding_inside_the_family_keeps_its_id_and_loses_its_states() {
     let src = theme_t!(
         "w",
         "  slot r -> @birch_stairs[facing=north]\n\n\
-         struct s size=9x7\n  walls mat_slot=w height=4\n  \
+         struct s size=9x7\n  walls mat_slot=w height=4 to_roof=false\n  \
          roof kind=gable mat_slot=r overhang=1\n"
     );
     let out = lowered(src);
@@ -2639,7 +2639,8 @@ fn a_door_at_the_left_corner_is_hinged_on_the_wall_to_its_right() {
         "\nstruct s size=9x7\n  walls mat_slot=w height=4\n  door side=front at=left\n"
     );
     let out = lowered(src);
-    assert_eq!(out.diagnostics, []);
+    let codes: Vec<DiagnosticCode> = out.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [DiagnosticCode::Deprecated]);
     let ba = out.structures.get("struct::s").unwrap();
     assert_eq!(door_at(ba, 0, 1, 6), oak_door("north", "right"));
     assert_eq!(block_id(ba, 4, 1, 6), "minecraft:cobblestone");
@@ -2652,7 +2653,8 @@ fn a_door_at_the_right_corner_is_hinged_on_the_wall_to_its_left() {
         "\nstruct s size=9x7\n  walls mat_slot=w height=4\n  door side=front at=right\n"
     );
     let out = lowered(src);
-    assert_eq!(out.diagnostics, []);
+    let codes: Vec<DiagnosticCode> = out.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [DiagnosticCode::Deprecated]);
     let ba = out.structures.get("struct::s").unwrap();
     assert_eq!(door_at(ba, 8, 1, 6), oak_door("north", "left"));
     assert_eq!(block_id(ba, 4, 1, 6), "minecraft:cobblestone");
@@ -4406,7 +4408,7 @@ fn max_wall_top_aggregates_across_level_walls() {
 /// A 5x5 struct under an `overhang=1` gable, for an eave band, followed by `stair`.
 fn eave_stair_source(stair: &str) -> String {
     format!(
-        "{}  slot r -> @spruce_stairs\n\nstruct s size=5x5\n  walls mat_slot=w height=3\n  \
+        "{}  slot r -> @spruce_stairs\n\nstruct s size=5x5\n  walls mat_slot=w height=3 to_roof=false\n  \
          roof kind=gable mat_slot=r overhang=1\n  {stair}\n",
         theme_t!("w", ""),
     )

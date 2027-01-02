@@ -31,7 +31,7 @@ struct farmhouse size=11x7
   # One course of stone, then the framed wall above it.
   walls  id=footing mat_slot=base height=1
   level  id=ground y=1
-    walls  class=frame mat_slot=wall height=3
+    walls  class=frame mat_slot=wall height=3 to_roof=true
   roof   kind=hip mat_slot=roof overhang=1
   door   id=entry side=front at=center mat_slot=door
   window side=front offset=1 y=2 size=2x2 sym=true mat_slot=glass

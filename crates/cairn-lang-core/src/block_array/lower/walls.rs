@@ -7,7 +7,7 @@ use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{BindingKey, Member, MemberRole};
 
-use crate::block_array::args::{member_or_slot_span, read_or_ignore};
+use crate::block_array::args::{CHANGING_RELEASE, deprecated, member_or_slot_span, read_or_ignore};
 use crate::block_array::geometry::Declared;
 
 use super::canvas::{LazySlot, MemberCanvas, ScopePalette};
@@ -51,8 +51,8 @@ pub(super) fn fill_walls(
         },
         "`true` or `false`",
     );
-    let asked = matches!(to_roof, Ok(Some(true)));
-    let built = raise_walls(member, y_offset, asked, ctx, palette, canvas, diagnostics);
+    let read = to_roof.as_ref().map_or(Some(false), |written| *written);
+    let built = raise_walls(member, y_offset, read, ctx, palette, canvas, diagnostics);
     if let Err(argument) = to_roof {
         diagnostics.push(argument.report(built.err().map_or(
             "the walls end at the last of their `height=` rows, as `to_roof=false` leaves them",
@@ -61,11 +61,12 @@ pub(super) fn fill_walls(
     }
 }
 
-/// [`fill_walls`] with `to_roof=` read as `to_roof`, answering why the walls paint nothing.
+/// [`fill_walls`] with `to_roof=` read as `to_roof`, `None` when the line leaves it out, answering
+/// why the walls paint nothing.
 fn raise_walls(
     member: &Member,
     y_offset: u32,
-    to_roof: bool,
+    to_roof: Option<bool>,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
@@ -89,18 +90,23 @@ fn raise_walls(
     let end = height
         .saturating_add(y_offset)
         .min(ctx.dims.y.saturating_sub(1));
-    let undersides = if to_roof {
-        diagnostics.extend(routed_past(member, end, ctx));
-        roof_undersides(end, ctx)
-    } else {
-        HashMap::new()
+    let ring = ring(ctx);
+    let undersides = match to_roof {
+        Some(true) => {
+            diagnostics.extend(routed_past(member, end, ctx));
+            roof_undersides(end, ctx)
+        }
+        Some(false) => HashMap::new(),
+        None => {
+            diagnostics.extend(stopped_short(member, end, &ring, ctx));
+            HashMap::new()
+        }
     };
     let top_of = |column: (u32, u32)| {
         undersides
             .get(&column)
             .map_or(end, |row| row.saturating_sub(1))
     };
-    let ring = ring(ctx);
     let reach = ring
         .iter()
         .map(|&(column, _)| top_of(column))
@@ -181,6 +187,36 @@ fn roof_undersides(end: u32, ctx: &StructCtx<'_>) -> HashMap<(u32, u32), u32> {
             .or_insert(y);
     }
     undersides
+}
+
+/// The `W_DEPRECATED` on walls that write no `to_roof=` and end at row `end`, below a roof that
+/// `to_roof=true` would carry them up to.
+fn stopped_short(
+    member: &Member,
+    end: u32,
+    ring: &[((u32, u32), bool)],
+    ctx: &StructCtx<'_>,
+) -> Option<Diagnostic> {
+    let undersides = roof_undersides(end, ctx);
+    let short: u32 = ring
+        .iter()
+        .filter_map(|(column, _)| undersides.get(column))
+        .map(|underside| underside.saturating_sub(end.saturating_add(1)))
+        .sum();
+    (short > 0).then(|| {
+        deprecated(
+            member.span.clone(),
+            format!(
+                "these walls end at row {end}, {short} cell{} short of the roof, since the line \
+                 has no `to_roof=`; from {CHANGING_RELEASE} such a line builds the walls up to \
+                 the roof",
+                if short == 1 { "" } else { "s" },
+            ),
+            "write `to_roof=true` to build them up to the roof now, or `to_roof=false` to keep \
+             them as they are"
+                .to_owned(),
+        )
+    })
 }
 
 /// The `W_IGNORED_ARGUMENT` on a `to_roof=true` its struct holds no roof for, written on walls

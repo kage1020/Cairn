@@ -127,7 +127,7 @@ theme t:
   slot roof -> @cobblestone
 
 struct hut size=5x5
-  walls mat_slot=wall height=3
+  walls mat_slot=wall height=3 to_roof=false
   roof kind=shed slope_to=front mat_slot=roof
   door side=3
 ";
@@ -486,7 +486,7 @@ fn a_synthesis_warning_shows_as_a_warning_and_its_assertion_points_at_the_drivin
 #[test]
 fn an_id_no_shipped_version_declares_is_left_to_a_pinned_check() {
     let source = "theme t:\n  slot wall -> @cobblestone\n  slot roof -> @oak_stair\n\n\
-                  struct hut size=5x5\n  walls mat_slot=wall height=3\n  \
+                  struct hut size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  \
                   roof kind=gable mat_slot=roof\n";
     assert_eq!(compute_diagnostics(&uri(), source, &Pin::Nothing), vec![]);
 }
@@ -494,7 +494,7 @@ fn an_id_no_shipped_version_declares_is_left_to_a_pinned_check() {
 #[test]
 fn a_token_bedrock_writes_under_another_id_is_weighed_as_its_block() {
     let source = "theme t:\n  slot wall -> @cobblestone\n  slot roof -> @oak_sign\n\n\
-                  struct hut size=5x5\n  walls mat_slot=wall height=3\n  \
+                  struct hut size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  \
                   roof kind=shed slope_to=front mat_slot=roof\n";
     for pin in [
         Pin::Nothing,

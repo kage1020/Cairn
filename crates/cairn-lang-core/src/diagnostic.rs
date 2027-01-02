@@ -109,6 +109,8 @@ pub enum DiagnosticCode {
     FrameCellTaken,
     /// A `key=` no pass read on the line it was written on.
     IgnoredArgument,
+    /// A spelling, or a key left out, that a later release reads another way.
+    Deprecated,
     /// A body with no theme in which a lowered member reads a `mat_slot=`.
     NoThemeBound,
     /// A `mat_slot=` resolved to an abstract token with no registry pack catalog to lift it.
@@ -267,6 +269,7 @@ impl DiagnosticCode {
             Self::InvalidMember => "E_INVALID_MEMBER",
             Self::FrameCellTaken => "E_FRAME_CELL_TAKEN",
             Self::IgnoredArgument => "W_IGNORED_ARGUMENT",
+            Self::Deprecated => "W_DEPRECATED",
             Self::NoThemeBound => "W_NO_THEME_BOUND",
             Self::AbstractTokenDeferred => "W_ABSTRACT_TOKEN_DEFERRED",
             Self::UnknownAbstractToken => "E_UNKNOWN_ABSTRACT_TOKEN",
@@ -391,6 +394,7 @@ impl DiagnosticCode {
             | Self::DeferredMember
             | Self::NoThemeBound
             | Self::IgnoredArgument
+            | Self::Deprecated
             | Self::AbstractTokenDeferred
             | Self::StateLiteralUnchecked
             | Self::StructNoSize

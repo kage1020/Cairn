@@ -14,15 +14,16 @@ Every public surface of the project sits in exactly one of three tiers: **Stable
 ### Stable
 
 The contract is: **breaking changes are announced one release in advance with a `W_DEPRECATED`
-warning, and removed in the following monthly minor at the earliest.** `W_DEPRECATED` is a reserved
-code ([§C.3](#c3-how-a-break-is-communicated)): it is added with the first deprecation, and nothing
-emits it yet. A surface that no source or command line spells, such as a JSON output field or an
-exit code, has nothing to carry the warning, and is announced in the CHANGELOG's `Deprecations`
-section alone.
+warning, and made in the following monthly minor at the earliest.** What the warning says is in
+[§C.3](#c3-how-a-break-is-communicated). A surface that no source or command line spells, such as a
+JSON output field or an exit code, has nothing to carry the warning, and is announced in the
+CHANGELOG's `Deprecations` section alone.
 
 - A breaking change reaching `Stable` MUST be referenced from the next month's CHANGELOG.
 - Renames MUST keep the old name working for the deprecation window.
-- Default values MAY change with a warning; semantic meaning MUST NOT.
+- A default value, and what a spelling builds, MAY change after a release that warns of it, and the
+  warning MUST name a spelling that builds the same in both releases. Neither MUST change without
+  that warning.
 - Downstream consumers can pin a minor version (`cairn ~= 2026.7`) and expect at least the
   next monthly minor to compile their inputs unchanged.
 
@@ -190,13 +191,16 @@ selects no rules ([§5.3](/spec/syntax/#53-headers)), and "edition" names Java o
 tier of the surface instead, and a Stable surface's `W_DEPRECATED` window gives a file at least one
 release to move.
 
-`W_DEPRECATED` and `E_BREAKING` are reserved codes: neither exists yet, and each is added with the
-first deprecation or break that needs it, with the meaning this chapter fixes for it before either
-is added. Adding a new code is not a breaking change; changing the meaning of an existing code is.
+`E_BREAKING` is a reserved code: it does not exist yet, and is added with the first break that needs
+it, with the meaning this chapter fixes for it before then. Adding a new code is not a breaking
+change; changing the meaning of an existing code is.
 
 `W_DEPRECATED` warns on a source or command line that uses a Stable form inside its deprecation
-window, and names the replacement and the earliest release that removes the form. Every deprecation
-raises the one code, and its message says which form it is about. `E_BREAKING` refuses a source or
+window, and names the replacement and the earliest release that removes the form. It warns too on a
+source whose build a later release changes, by a new default for a key the source leaves out or by
+moving what a spelling stands for, and then names the change, the earliest release that makes it and
+the spelling to write in its place. Every deprecation raises the one code, and its message says
+which form it is about. `E_BREAKING` refuses a source or
 command line that uses a form a release has removed from a Stable surface, in place of the error the
 form would otherwise earn, and names that release and the replacement. It stays on that form in
 every later release, so a removed form never falls back to that other error. A form removed from an
@@ -205,7 +209,7 @@ spelling it earns, and the CHANGELOG entry names the replacement.
 
 **Reserved codes.** The codes a stable command raises are the ones [Lint
 §11.1](/spec/lint/#111-diagnostic-codes) lists, the redstone pipeline's among them. Any other code
-the spec names, such as `W_DEPRECATED`, is a reserved code: no command raises it yet. A
+the spec names, such as `E_BREAKING`, is a reserved code: no command raises it yet. A
 reserved code lands with the meaning the spec states for it, where it states one, and its row
 landing is adding a code.
 

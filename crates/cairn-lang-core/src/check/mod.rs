@@ -168,6 +168,7 @@ mod tests {
             C::UnknownSlotTarget => RaisedBy::ResolverAndLowering,
             C::DeferredMember
             | C::IgnoredArgument
+            | C::Deprecated
             | C::NoThemeBound
             | C::AbstractTokenDeferred
             | C::StateLiteralUnchecked

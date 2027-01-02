@@ -116,12 +116,12 @@ fn an_offset_takes_a_column_between_the_corners_and_no_other() {
         (
             0_u64,
             "door has `offset=0`, the front wall's corner with the left wall",
-            format!("{between}; `at=left` stands the door in this corner"),
+            between.to_owned(),
         ),
         (
             4,
             "door has `offset=4`, the front wall's corner with the right wall",
-            format!("{between}; `at=right` stands the door in this corner"),
+            between.to_owned(),
         ),
         (
             5,
@@ -160,54 +160,46 @@ fn a_refused_offset_cuts_nothing() {
 fn a_corner_offset_names_the_wall_it_meets_at_either_end_of_each_wall() {
     // 9x7: the front and back are 9 long, the left and right 7.
     let seven = "`offset=` takes a column between the wall's corners, from 1 to 5";
-    for (member, primary, between, anchor) in [
+    for (member, primary, between) in [
         (
             "door side=front offset=0",
             "the front wall's corner with the left wall",
             NINE,
-            "left",
         ),
         (
             "door side=front offset=8",
             "the front wall's corner with the right wall",
             NINE,
-            "right",
         ),
         (
             "door side=back offset=0",
             "the back wall's corner with the right wall",
             NINE,
-            "left",
         ),
         (
             "door side=back offset=8",
             "the back wall's corner with the left wall",
             NINE,
-            "right",
         ),
         (
             "door side=left offset=0",
             "the left wall's corner with the back wall",
             seven,
-            "left",
         ),
         (
             "door side=left offset=6",
             "the left wall's corner with the front wall",
             seven,
-            "right",
         ),
         (
             "door side=right offset=0",
             "the right wall's corner with the front wall",
             seven,
-            "left",
         ),
         (
             "door side=right offset=6",
             "the right wall's corner with the back wall",
             seven,
-            "right",
         ),
     ] {
         let offset = member.rsplit('=').next().expect("an offset");
@@ -215,9 +207,7 @@ fn a_corner_offset_names_the_wall_it_meets_at_either_end_of_each_wall() {
             refusal("9x7", member),
             (
                 format!("door has `offset={offset}`, {primary}"),
-                vec![format!(
-                    "{between}; `at={anchor}` stands the door in this corner"
-                )],
+                vec![between.to_owned()],
             ),
             "{member}",
         );
@@ -231,29 +221,25 @@ fn a_short_wall_names_the_columns_between_its_corners() {
             "3x5",
             "door side=front offset=0",
             "door has `offset=0`, the front wall's corner with the left wall",
-            "`offset=` takes the one column between the wall's corners, 1; `at=left` stands the \
-             door in this corner",
+            "`offset=` takes the one column between the wall's corners, 1",
         ),
         (
             "2x5",
             "door side=front offset=1",
             "door has `offset=1`, the front wall's corner with the right wall",
-            "the wall is 2 long, so no column lies between its corners; `at=right` stands the \
-             door in this corner",
+            "the wall is 2 long, so no column lies between its corners",
         ),
         (
             "5x2",
             "door side=left offset=0",
             "door has `offset=0`, the left wall's corner with the back wall",
-            "the wall is 2 long, so no column lies between its corners; `at=left` stands the \
-             door in this corner",
+            "the wall is 2 long, so no column lies between its corners",
         ),
         (
             "1x5",
             "door side=front offset=0",
             "door has `offset=0`, the front wall's corner with the left wall",
-            "the wall is 1 long, so no column lies between its corners; `at=left` stands the \
-             door in this corner",
+            "the wall is 1 long, so no column lies between its corners",
         ),
     ] {
         assert_eq!(
@@ -334,21 +320,13 @@ fn a_numbered_at_is_told_the_key_that_names_its_column() {
                  from outside; {ANCHORS}"
             ),
         ),
-        (
-            "9x7",
-            0,
-            format!("{ANCHORS}; `at=left` stands the door in column 0"),
-        ),
-        (
-            "9x7",
-            8,
-            format!("{ANCHORS}; `at=right` stands the door in column 8"),
-        ),
+        ("9x7", 0, format!("{ANCHORS}; {NINE}")),
+        ("9x7", 8, format!("{ANCHORS}; {NINE}")),
         ("9x7", 12, format!("{ANCHORS}; {NINE}")),
         (
             "2x7",
             1,
-            format!("{ANCHORS}; `at=right` stands the door in column 1"),
+            format!("{ANCHORS}; the wall is 2 long, so no column lies between its corners"),
         ),
         (
             "3x7",
@@ -369,6 +347,57 @@ fn a_numbered_at_is_told_the_key_that_names_its_column() {
             "{size} {member}",
         );
     }
+}
+
+#[test]
+fn a_corner_anchor_is_announced_to_move_between_the_corners() {
+    let moves = |column: u32| {
+        (
+            format!("stands it in column {column}, beside that corner"),
+            format!("write `offset={column}` to stand it there now"),
+        )
+    };
+    let refused = || {
+        (
+            "is refused on a wall with no column between its corners".to_owned(),
+            "the wall is 2 long, so no column lies between its corners; widen the wall, then \
+             write `offset=`"
+                .to_owned(),
+        )
+    };
+    for (size, side, at, corner, (becomes, fix)) in [
+        ("9x7", "front", "left", "left", moves(1)),
+        ("9x7", "front", "right", "right", moves(7)),
+        ("9x7", "back", "left", "right", moves(1)),
+        ("9x7", "left", "right", "front", moves(5)),
+        ("3x7", "front", "left", "left", moves(1)),
+        ("3x7", "front", "right", "right", moves(1)),
+        ("2x7", "front", "left", "left", refused()),
+    ] {
+        let src = hut(size, &format!("door side={side} at={at}"));
+        let out = lowered(&src);
+        assert_eq!(
+            findings(&src, &out),
+            [(
+                DiagnosticCode::Deprecated,
+                at,
+                format!(
+                    "`at={at}` stands this door in the {side} wall's corner with the {corner} \
+                     wall; from 2027.3.0 it {becomes}"
+                )
+                .as_str(),
+                vec![fix.as_str()],
+            )],
+            "{size} {side} {at}",
+        );
+    }
+}
+
+#[test]
+fn an_offset_beside_a_corner_anchor_is_refused_without_the_deprecation() {
+    let src = hut("9x7", "door side=front at=left offset=2");
+    let codes: Vec<DiagnosticCode> = lowered(&src).diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [DiagnosticCode::InvalidMember]);
 }
 
 /// Two 5x3 `def`s side by side, `west`'s front door at `offset=` `column` joined to `east`'s.

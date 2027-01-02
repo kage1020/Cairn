@@ -79,6 +79,7 @@ fn every_code_renders_its_documented_string() {
             "W_DEFERRED_MEMBER",
             "W_DEFERRED_PLACE",
             "W_DEF_NO_SIZE",
+            "W_DEPRECATED",
             "W_DUPLICATE_WALKWAY",
             "W_EDIT_RIPPLE",
             "W_ENTITY_CLIPPING",
@@ -178,6 +179,7 @@ fn every_code_is_classified_against_the_error_vs_warning_rule() {
             "W_DEFERRED_MEMBER",
             "W_DEFERRED_PLACE",
             "W_DEF_NO_SIZE",
+            "W_DEPRECATED",
             "W_DUPLICATE_WALKWAY",
             "W_EDIT_RIPPLE",
             "W_ENTITY_CLIPPING",
@@ -202,11 +204,9 @@ fn every_code_is_classified_against_the_error_vs_warning_rule() {
             "W_WALKWAY_BLOCKED",
             "W_WATER_SPILL",
         ],
-        "the prefix is not the severity: `E_THEME_SELECTOR_UNMATCHED` is a \
-         warning and most `W_` codes are partial-build degradations without \
-         that being what the letter means, so neither shape is by itself a \
-         misclassification — but both are worth re-reading against \
-         spec/lint \"Error vs warning\" whenever one lands",
+        "the prefix is not the severity: `E_THEME_SELECTOR_UNMATCHED` is a warning and most `W_` \
+         codes are partial-build degradations, so neither shape is by itself a misclassification \
+         — but re-read spec/lint \"Error vs warning\" whenever one lands",
     );
 }
 

@@ -1,4 +1,4 @@
-//! `at-side-walkway.crn`'s `at=right` and `at=left` doors anchor one straight walkway at z=2.
+//! `at-side-walkway.crn`'s `offset=` doors anchor one straight walkway at z=2.
 
 use cairn_lang_core::block_array::{BlockArrayIr, Footprint, PaletteIndex};
 
@@ -8,34 +8,34 @@ fn lower_at_side_walkway() -> BlockArrayIr {
     lowered_with_resolver_diagnostics(&read_example("at-side-walkway.crn"))
 }
 
-const WALKWAY_KEY: &str = "walkway::duo::west.east_corner__east.west_corner";
+const WALKWAY_KEY: &str = "walkway::duo::west.east_end__east.west_end";
 
 #[test]
-fn at_side_walkway_pins_endpoint_anchors_at_wall_corners() {
-    // Ports at (7, 0, 2) and (15, 0, 2); `at=center` on either end would move dx off 9.
+fn at_side_walkway_runs_between_the_columns_its_doors_stand_in() {
+    // Ports at (6, 0, 2) and (16, 0, 2); `at=center` on either end would move dx off 11.
     let out = lower_at_side_walkway();
     let walkway = out.walkways.get(WALKWAY_KEY).expect("walkway present");
     assert_eq!(walkway.site, "duo");
     assert_eq!(walkway.from.place, "west");
-    assert_eq!(walkway.from.port, "east_corner");
+    assert_eq!(walkway.from.port, "east_end");
     assert_eq!(walkway.to.place, "east");
-    assert_eq!(walkway.to.port, "west_corner");
+    assert_eq!(walkway.to.port, "west_end");
     assert_eq!(walkway.path_material, "minecraft:gravel");
     assert_eq!(
         walkway.origin,
-        (7, 0, 2),
+        (6, 0, 2),
         "at-side-walkway origin pins the (min_x, _, min_z) corner of the bounding box",
     );
     assert_eq!(
         walkway.footprint,
-        Footprint { x: 9, z: 1 },
-        "at-side-walkway is a single x-axis leg between the two corner ports",
+        Footprint { x: 11, z: 1 },
+        "at-side-walkway is a single x-axis leg between the two ports",
     );
 }
 
 #[test]
-fn at_side_walkway_paints_nine_gravel_cells_along_the_leg() {
-    // One 9-cell x-leg at z = 2; dropping the endpoints would leave 7, an off-by-one 8 or 10.
+fn at_side_walkway_paints_eleven_gravel_cells_along_the_leg() {
+    // One 11-cell x-leg at z = 2; dropping the endpoints would leave 9, an off-by-one 10 or 12.
     let out = lower_at_side_walkway();
     let ba = out
         .structures
@@ -50,7 +50,7 @@ fn at_side_walkway_paints_nine_gravel_cells_along_the_leg() {
         .expect("walkway palette contains gravel");
     let gravel_count = ba.voxels.iter().filter(|i| **i == gravel_idx).count();
     assert_eq!(
-        gravel_count, 9,
-        "expected 9 gravel cells (one per x in 7..=15), got {gravel_count}",
+        gravel_count, 11,
+        "expected 11 gravel cells (one per x in 6..=16), got {gravel_count}",
     );
 }

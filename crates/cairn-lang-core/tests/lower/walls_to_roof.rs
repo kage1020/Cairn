@@ -35,11 +35,11 @@ fn shell(walls: &str, roof: &str) -> String {
     )
 }
 
-/// The shell of `size` under `roof`, with and without `to_roof=true`, each lowered with no
+/// The shell of `size` under `roof`, with `to_roof=true` and with `to_roof=false`, each lowered with no
 /// finding.
 fn pair(size: &str, roof: &str) -> (BlockArrayIr, BlockArrayIr) {
     let with = built(size, &shell(" to_roof=true", roof));
-    let without = built(size, &shell("", roof));
+    let without = built(size, &shell(" to_roof=false", roof));
     for ir in [&with, &without] {
         assert_eq!(summary(ir), Vec::new(), "size={size} roof `{roof}`");
     }
@@ -169,11 +169,58 @@ fn reached_from_outside(array: &BlockArray, overhang: u32, (w, h): (u32, u32)) -
 // ------------------------------------------------------------------ what the walls gain
 
 #[test]
-fn to_roof_false_builds_what_no_key_builds() {
-    let explicit = built("7x5", &shell(" to_roof=false", "kind=gable"));
-    let absent = built("7x5", &shell("", "kind=gable"));
-    assert_eq!(summary(&explicit), Vec::new());
-    assert!(same_build(&explicit, &absent));
+fn walls_with_no_key_build_what_to_roof_false_builds_and_announce_the_rise() {
+    for (size, roof, row, short) in [
+        ("7x5", "kind=gable", 3, "8 cells"),
+        ("7x5", "kind=gable overhang=1", 3, "28 cells"),
+        ("5x5", "kind=shed slope_to=front", 3, "32 cells"),
+        ("7x5", "kind=hip overhang=1", 3, "20 cells"),
+        ("3x3", "kind=gable", 3, "2 cells"),
+    ] {
+        let explicit = built(size, &shell(" to_roof=false", roof));
+        assert_eq!(summary(&explicit), Vec::new(), "{size} {roof}");
+        let source = format!("{THEME}struct s size={size}\n{}", shell("", roof));
+        let absent = lowered(&source);
+        assert!(same_build(&explicit, &absent), "{size} {roof}");
+        assert_eq!(
+            findings(&source, &absent),
+            [(
+                DiagnosticCode::Deprecated,
+                "walls mat_slot=wall height=3",
+                format!(
+                    "these walls end at row {row}, {short} short of the roof, since the line has \
+                     no `to_roof=`; from 2027.3.0 such a line builds the walls up to the roof"
+                )
+                .as_str(),
+                vec![
+                    "write `to_roof=true` to build them up to the roof now, or `to_roof=false` \
+                     to keep them as they are"
+                ],
+            )],
+            "{size} {roof}",
+        );
+    }
+}
+
+#[test]
+fn walls_a_roof_already_seats_on_announce_nothing() {
+    for roof in [
+        "kind=flat",
+        "kind=flat overhang=1",
+        "kind=hip",
+        "kind=gable footprint=level",
+    ] {
+        let source = format!("{THEME}struct s size=7x5\n{}", shell("", roof));
+        let codes: Vec<DiagnosticCode> = lowered(&source)
+            .diagnostics
+            .iter()
+            .map(|d| d.code)
+            .collect();
+        assert!(
+            !codes.contains(&DiagnosticCode::Deprecated),
+            "{roof}: {codes:?}"
+        );
+    }
 }
 
 #[test]
@@ -310,7 +357,7 @@ fn walls_rise_under_a_roof_that_falls_back_for_its_material() {
         )
     };
     let with = built("5x5", &body(" to_roof=true"));
-    let without = built("5x5", &body(""));
+    let without = built("5x5", &body(" to_roof=false"));
     assert_eq!(summary(&with), summary(&without));
     let (bound, unraised) = pair("5x5", "kind=gable");
     assert_eq!(gained(&with, &without), gained(&bound, &unraised));
@@ -425,7 +472,10 @@ fn a_beam_along_the_wall_top_lies_on_the_last_height_row() {
         "7x5",
         &format!("{}{beam}", shell(" to_roof=true", "kind=gable")),
     );
-    let without = built("7x5", &format!("{}{beam}", shell("", "kind=gable")));
+    let without = built(
+        "7x5",
+        &format!("{}{beam}", shell(" to_roof=false", "kind=gable")),
+    );
     assert_eq!(summary(&with), Vec::new());
     assert_eq!(
         state_at(only_structure(&with), 0, 3, 2).id,
@@ -445,7 +495,7 @@ fn an_opening_that_reaches_into_the_rows_gained_is_refused_as_without_them() {
     // Rows 3 and 4 of the left wall: row 4 is one the walls gain under the gable.
     let window = "  window side=left offset=2 y=3 size=1x2 mat_slot=glass\n";
     let with = format!("{}{window}", shell(" to_roof=true", "kind=gable"));
-    let without = format!("{}{window}", shell("", "kind=gable"));
+    let without = format!("{}{window}", shell(" to_roof=false", "kind=gable"));
     let (with_ir, without_ir) = (built("7x5", &with), built("7x5", &without));
     assert_eq!(summary(&with_ir), summary(&without_ir));
     assert_eq!(
@@ -493,15 +543,14 @@ fn a_fill_in_a_row_gained_contests_the_walls_cell() {
 
 // ------------------------------------------------------------------ where the key is not read
 
-/// Where the value of the one `to_roof=` in `source` is written.
+/// Where the value of the first `to_roof=` in `source` is written.
 fn value_of_to_roof(source: &str) -> usize {
     let key = "to_roof=";
-    assert_eq!(source.matches(key).count(), 1, "source:\n{source}");
-    source.find(key).expect("counted above") + key.len()
+    source.find(key).expect("the key is in the source") + key.len()
 }
 
 /// The primary and notes of the one finding of `source`, a `W_IGNORED_ARGUMENT` on the value of
-/// its `to_roof=true`, where `source` builds what `bare` builds.
+/// its first `to_roof=true`, where `source` builds what `bare` builds.
 fn ignored(source: &str, bare: &str) -> (String, Vec<String>) {
     let (ir, bare) = (lowered(source), lowered(bare));
     assert!(same_build(&ir, &bare), "source:\n{source}");
@@ -558,7 +607,8 @@ fn walls_under_another_course_report_the_key() {
              roof  kind=gable mat_slot=roof\n"
         )
     };
-    let (primary, notes) = ignored(&body(" to_roof=true", ""), &body("", ""));
+    let closed = " to_roof=true";
+    let (primary, notes) = ignored(&body(closed, closed), &body("", closed));
     assert_eq!(
         primary,
         "`to_roof=true` is read on the walls that end at the wall top, row 4, and these end at \
@@ -573,8 +623,8 @@ fn walls_under_another_course_report_the_key() {
     );
 
     // On the upper course the same key rises: the end walls gain the rows under the gable.
-    let with = lowered(&body("", " to_roof=true"));
-    let without = lowered(&body("", ""));
+    let with = lowered(&body("", closed));
+    let without = lowered(&body("", " to_roof=false"));
     assert_eq!(summary(&with), Vec::new());
     let expected = cobblestone(
         [0, 6]

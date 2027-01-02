@@ -239,6 +239,24 @@ pub(super) fn diag_invalid_member(
     }
 }
 
+/// The release the changes [`deprecated`] announces are made in.
+pub(super) const CHANGING_RELEASE: &str = "2027.3.0";
+
+/// The `W_DEPRECATED` at `span` (`spec/compatibility` "How a break is communicated"), with `fix`
+/// naming the spelling both releases read alike.
+pub(super) fn deprecated(span: Span, primary: String, fix: String) -> Diagnostic {
+    Diagnostic {
+        code: DiagnosticCode::Deprecated,
+        span,
+        primary,
+        notes: vec![DiagnosticNote {
+            span: None,
+            message: fix,
+        }],
+        data: None,
+    }
+}
+
 /// The slot's span, or the member's when the slot has none (`0..0`).
 pub(super) fn member_or_slot_span(member: &Member, slot: &ValueWithSpan) -> Span {
     if slot.span.start == 0 && slot.span.end == 0 {

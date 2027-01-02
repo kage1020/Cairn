@@ -20,7 +20,7 @@ use crate::common::{
 /// A 7x5 room, its front wall `z=4`: a librarian who sells a book of mending, an armor stand, a
 /// painting inside the front wall and a frame holding a diamond inside the back one.
 const ROOM: &str = "theme t:\n  slot wall -> @cobblestone\n\n\
-                    struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+                    struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3 to_roof=false\n  \
                     villager id=lib at=2,1,2 profession=librarian level=apprentice\n  \
                     trade villager=lib buy=emerald count=24 sell=enchanted_book enchant=mending\n  \
                     armor_stand at=4,1,2 facing=east\n  \
@@ -234,7 +234,7 @@ fn a_novice_is_saved_with_one_experience_to_keep_its_profession() {
 #[test]
 fn an_nbt_compound_is_put_over_what_the_writer_builds_key_by_key() {
     let source = "theme t:\n  slot wall -> @cobblestone\n\n\
-                  struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+                  struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3 to_roof=false\n  \
                   @edition java\n    \
                   armor_stand at=2,1,2 nbt={Rotation:[90f,0f],ShowArms:1b}\n    \
                   spawn type=cat at=4,1,2 nbt={variant:\"minecraft:black\",Tags:[\"a\",\"b\"]}\n    \
@@ -320,7 +320,7 @@ fn roofed(source: &str) -> String {
 fn guarded(edition: &str, line: &str) -> String {
     format!(
         "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  floor mat_slot=wall\n  \
-         walls mat_slot=wall height=3\n  @edition {edition}\n    {line}\n"
+         walls mat_slot=wall height=3 to_roof=false\n  @edition {edition}\n    {line}\n"
     )
 }
 
@@ -475,7 +475,7 @@ fn a_bedrock_structure_lists_each_entity_and_builds_an_item_frame_as_a_frame_blo
 #[test]
 fn a_bedrock_nbt_compound_is_put_over_what_the_writer_builds_key_by_key() {
     let source = "theme t:\n  slot wall -> @cobblestone\n\n\
-                  struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+                  struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3 to_roof=false\n  \
                   @edition bedrock\n    \
                   armor_stand at=2,1,2 nbt={Rotation:[90f,0f],ShowArms:1b}\n    \
                   spawn type=cat at=4,1,2 nbt={Variant:3,Tags:[\"a\",\"b\"]}\n";
@@ -494,7 +494,7 @@ fn a_bedrock_nbt_compound_is_put_over_what_the_writer_builds_key_by_key() {
 
 /// A painting inside each wall of a 7x5 room, so one faces each compass direction.
 const GALLERY: &str = "theme t:\n  slot wall -> @cobblestone\n\n\
-                       struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+                       struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3 to_roof=false\n  \
                        painting at=inside.front offset=2 y=1 variant=kebab\n  \
                        painting at=inside.back offset=2 y=1 variant=kebab\n  \
                        painting at=inside.left offset=2 y=1 variant=kebab\n  \

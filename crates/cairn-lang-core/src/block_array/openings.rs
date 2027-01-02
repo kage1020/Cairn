@@ -1,10 +1,11 @@
 //! Wall-local coordinates for doors and windows, and the arguments that place them on a wall.
 
 use crate::ast::ValueKind;
+use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 
 use super::Dims;
-use super::args::size_value;
+use super::args::{CHANGING_RELEASE, deprecated, member_or_slot_span, size_value};
 
 /// Rows a door block stands, from the row it opens at.
 pub(super) const DOOR_HEIGHT: u32 = 2;
@@ -233,12 +234,9 @@ impl DoorColumnFault {
                  `offset=N` counts from 0 at the wall's left end seen from outside; {}",
                 between_the_corners(length),
             ),
-            Self::OffsetMalformed(_) | Self::PastTheWall { .. } => between_the_corners(length),
-            Self::Corner { offset, .. } => format!(
-                "{}; `at={}` stands the door in this corner",
-                between_the_corners(length),
-                if *offset == 0 { "left" } else { "right" },
-            ),
+            Self::OffsetMalformed(_) | Self::PastTheWall { .. } | Self::Corner { .. } => {
+                between_the_corners(length)
+            }
         }
     }
 }
@@ -248,8 +246,6 @@ fn numbered_at(n: i64, length: u32) -> String {
     const ANCHORS: &str = "`at=` takes `center`, `left` or `right`";
     let last = i64::from(length) - 1;
     match n {
-        0 => format!("{ANCHORS}; `at=left` stands the door in column 0"),
-        n if n == last => format!("{ANCHORS}; `at=right` stands the door in column {n}"),
         n if (1..last).contains(&n) => format!(
             "a column by number is `offset={n}`, counted from 0 at the wall's left end seen from \
              outside; {ANCHORS}"
@@ -571,6 +567,43 @@ pub(super) fn read_window_args(member: &Member) -> Result<WindowArgs, WindowArgF
         height,
         anchor,
     })
+}
+
+/// The `W_DEPRECATED` on a door on a `side` wall `length` long whose `at=` names a corner column.
+pub(super) fn corner_anchor(member: &Member, side: WallSide, length: u32) -> Option<Diagnostic> {
+    if member.written("offset").is_some() {
+        return None;
+    }
+    let (anchor, first, next) = match member.ident_value("at") {
+        Some("left") => ("left", true, 1),
+        Some("right") => ("right", false, length.saturating_sub(2)),
+        _ => return None,
+    };
+    let written = member.written("at")?;
+    let wall = side_name(side);
+    let beside = side_name(corner_wall(side, first));
+    let (becomes, fix) = if length < 3 {
+        (
+            "is refused on a wall with no column between its corners".to_owned(),
+            format!(
+                "{}; widen the wall, then write `offset=`",
+                between_the_corners(length)
+            ),
+        )
+    } else {
+        (
+            format!("stands it in column {next}, beside that corner"),
+            format!("write `offset={next}` to stand it there now"),
+        )
+    };
+    Some(deprecated(
+        member_or_slot_span(member, written),
+        format!(
+            "`at={anchor}` stands this door in the {wall} wall's corner with the {beside} wall; \
+             from {CHANGING_RELEASE} it {becomes}"
+        ),
+        fix,
+    ))
 }
 
 /// Wall-local `u` of the column a door's `at=` anchor or `offset=` names on its `side` wall,

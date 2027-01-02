@@ -11,7 +11,8 @@ use crate::block_array::args::{
     nonneg_int_or_refuse, read_or_ignore,
 };
 use crate::block_array::openings::{
-    DOOR_HEIGHT, WallSide, WindowArgs, door_base_row, door_column, read_window_args, wall_length,
+    DOOR_HEIGHT, WallSide, WindowArgs, corner_anchor, door_base_row, door_column, read_window_args,
+    wall_length,
 };
 
 use super::fixture::Refusal;
@@ -128,6 +129,7 @@ pub(super) fn plan_door(
     let side = side_of(member, diagnostics);
     let at = side.and_then(|side| {
         let length = wall_length(side, ctx.interior_w, ctx.interior_h);
+        diagnostics.extend(corner_anchor(member, side, length));
         door_column(member, side, length)
             .map_err(|fault| {
                 diagnostics.push(diag_invalid_member(

@@ -164,6 +164,11 @@ that is written and draws nothing it gains no row either, and that roof's own fi
 one. A value that is not `true` or `false` is unreadable: the walls are built as they are without
 the key, and the value is reported as `W_IGNORED_ARGUMENT`.
 
+From 2027.3.0, `walls` without the key are built as with `to_roof=true`, so they meet the roof, and
+`to_roof=false` leaves the air. Until then a line without the key is built as with `to_roof=false`,
+and is reported as `W_DEPRECATED` where the key would gain a row
+([Compatibility Tiers §C.3](/spec/compatibility/#c3-how-a-break-is-communicated)).
+
 **Stair orientation.** Slope rows are `half=bottom, shape=straight` with `facing` pointed at the
 ridge: `south` on the `-z` slope and `north` on the `+z` slope for an x-axis ridge, `east` / `west`
 mirrored for a z-axis ridge. The ridge rows are slope rows like the ones below them, and an odd

@@ -36,7 +36,7 @@ struct watchtower size=9x9
   level id=lookout y=8
     fill   id=boards  mat_slot=deck from=2,0,1 to=7,0,7
     fill   id=landing mat_slot=deck from=1,0,2 to=1,0,7
-    walls  class=lookout mat_slot=timber height=3
+    walls  class=lookout mat_slot=timber height=3 to_roof=true
     window class=view side=front offset=2 y=2 size=5x1
     window class=view side=back  offset=2 y=2 size=5x1
     window class=view side=left  offset=2 y=2 size=5x1

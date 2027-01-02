@@ -62,7 +62,7 @@ const SHED_ON_COBBLESTONE: &str = concat!(
     "  slot wall -> @cobblestone\n",
     "  slot roof -> @cobblestone\n\n",
     "struct hut size=5x5\n",
-    "  walls mat_slot=wall height=3\n",
+    "  walls mat_slot=wall height=3 to_roof=false\n",
     "  roof kind=shed slope_to=front mat_slot=roof\n",
     "  door side=3\n",
 );
@@ -118,7 +118,7 @@ fn whether_an_abstract_token_is_a_stair_is_the_targets_to_say() {
         "  slot wall -> @cobblestone\n",
         "  slot roof -> @wall.stone.cobble\n\n",
         "struct s size=5x5\n",
-        "  walls mat_slot=wall height=3\n",
+        "  walls mat_slot=wall height=3 to_roof=false\n",
         "  roof kind=gable mat_slot=roof\n",
     );
     assert_eq!(without_target(source, None), []);
@@ -140,7 +140,7 @@ fn whether_an_eave_stair_is_bound_to_a_stair_is_the_targets_to_say_only_for_a_to
     let eave = |block: &str| {
         format!(
             "theme t:\n  slot wall -> @cobblestone\n  slot roof -> @oak_stairs\n  \
-             slot eave -> {block}\n\nstruct s size=5x5\n  walls mat_slot=wall height=3\n  \
+             slot eave -> {block}\n\nstruct s size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  \
              roof kind=gable mat_slot=roof overhang=1\n  \
              stair kind=stairs mat_slot=eave side=front half=top facing=out\n"
         )
@@ -173,7 +173,7 @@ fn an_id_no_edition_sharing_the_lowering_declares_is_left_to_a_pinned_check() {
         "  slot wall -> @cobblestone\n",
         "  slot roof -> @oak_stair\n\n",
         "struct hut size=5x5\n",
-        "  walls mat_slot=wall height=3\n",
+        "  walls mat_slot=wall height=3 to_roof=false\n",
         "  roof kind=gable mat_slot=roof\n",
     );
     let not_a_stair = [("E_INCOMPATIBLE_MATERIAL", "@oak_stair")];
@@ -218,7 +218,7 @@ fn a_token_an_edition_writes_under_another_id_is_weighed_as_its_block() {
         "  slot wall -> @cobblestone\n",
         "  slot roof -> @oak_sign\n\n",
         "struct hut size=5x5\n",
-        "  walls mat_slot=wall height=3\n",
+        "  walls mat_slot=wall height=3 to_roof=false\n",
         "  roof kind=shed slope_to=front mat_slot=roof\n",
     );
     for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
@@ -362,7 +362,7 @@ fn variant_roofs(java: &str, bedrock: &str) -> String {
     format!(
         "@cairn 2026.06\n\ntheme t_java:\n  slot wall -> @stone\n  slot roof -> {java}\n\n\
          theme t_bedrock:\n  slot wall -> @stone\n  slot roof -> {bedrock}\n\n\
-         struct s size=5x5\n  walls mat_slot=wall height=3\n  roof kind=gable mat_slot=roof\n  \
+         struct s size=5x5\n  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof\n  \
          door side=3\n"
     )
 }
@@ -448,7 +448,7 @@ const ROOF_NO_VARIANT_BINDS: &str = concat!(
     "theme t_bedrock:\n",
     "  slot w -> @cobblestone\n\n",
     "struct s size=7x7\n",
-    "  walls mat_slot=w height=4\n",
+    "  walls mat_slot=w height=4 to_roof=false\n",
     "  roof kind=gable mat_slot=r overhang=1\n\n",
     "struct other size=3x3\n",
     "  floor mat_slot=nosuch\n",
@@ -639,8 +639,8 @@ fn a_theme_both_editions_bind_is_no_ones_own() {
         "theme t_java:\n  slot wall -> @stone\n\n",
         "theme t_bedrock:\n  slot wall -> @cobblestone\n\n",
         "theme roofs:\n  slot wall -> @stone\n  slot roof -> @oak_stair\n\n",
-        "def house size=5x5:\n  walls mat_slot=wall height=3\n\n",
-        "def hut size=5x5:\n  walls mat_slot=wall height=3\n  roof kind=gable mat_slot=roof\n\n",
+        "def house size=5x5:\n  walls mat_slot=wall height=3 to_roof=false\n\n",
+        "def hut size=5x5:\n  walls mat_slot=wall height=3 to_roof=false\n  roof kind=gable mat_slot=roof\n\n",
         "site s:\n  place id=a use=house theme=t at=origin\n  \
          place id=b use=hut theme=roofs east_of=a gap=2\n",
     );
@@ -940,9 +940,10 @@ fn a_painting_only_an_unbuilt_member_keeps_out_is_deferred_to_that_member() {
              member's material resolves to a block"
         )
     };
-    let walls = "walls mat_slot=wall height=3";
-    let shed = "walls mat_slot=wall height=3\n  roof kind=shed overhang=1 mat_slot=wall";
-    let two_roofs = "walls mat_slot=wall height=3\n  roof kind=flat overhang=1 mat_slot=wall\n  \
+    let walls = "walls mat_slot=wall height=3 to_roof=false";
+    let shed =
+        "walls mat_slot=wall height=3 to_roof=false\n  roof kind=shed overhang=1 mat_slot=wall";
+    let two_roofs = "walls mat_slot=wall height=3 to_roof=false\n  roof kind=flat overhang=1 mat_slot=wall\n  \
                      roof kind=shed overhang=2 mat_slot=wall";
     let pointer = |leaving: &str| {
         format!(
@@ -1052,8 +1053,9 @@ fn a_painting_a_level_that_is_not_placed_may_hold_is_deferred_to_that_level() {
 /// is unbuilt, and the repair it is given fits that struct.
 #[test]
 fn a_painting_its_own_line_puts_past_the_struct_as_written_is_refused_beside_unbuilt_members() {
-    let unpainted = "walls mat_slot=wall height=3";
-    let shed = "walls mat_slot=wall height=3\n  roof kind=shed overhang=1 mat_slot=wall";
+    let unpainted = "walls mat_slot=wall height=3 to_roof=false";
+    let shed =
+        "walls mat_slot=wall height=3 to_roof=false\n  roof kind=shed overhang=1 mat_slot=wall";
     let flat = "walls mat_slot=wall height=3\n  roof kind=flat overhang=1 mat_slot=wall";
     for (themed, members, line, leaving, expected_notes) in [
         (

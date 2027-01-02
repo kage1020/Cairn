@@ -533,11 +533,16 @@ window is cut as `rect`.
 
 `offset=N` counts as a window's `offset=` does: from 0 at the wall's left end as seen from outside.
 A number names a column between the wall's corners, `1 … wall_length - 2`. A corner column is where
-the wall meets the one beside it, and `at=left` and `at=right` are how a door stands there, so an
-`offset=` of 0 or `wall_length - 1` is refused, and so is one of `wall_length` or more. A wall
-shorter than 3 has no column between its corners. `at=` takes an anchor and nothing else, so `at=3`
-is refused. Its finding names `offset=3` when column 3 lies between the corners, `at=left` or
-`at=right` when it is a corner, and the columns `offset=` takes otherwise.
+the wall meets the one beside it, so a door there opens onto that wall: an `offset=` of 0 or
+`wall_length - 1` is refused, and so is one of `wall_length` or more. A wall shorter than 3 has no
+column between its corners. `at=` takes an anchor and nothing else, so `at=3` is refused. Its
+finding names `offset=3` when column 3 lies between the corners, and the columns `offset=` takes
+otherwise.
+
+From 2027.3.0, `at=left` names the first column between the corners, `u = 1`, and `at=right` the
+last, `u = wall_length - 2`, and a wall with no such column refuses both. Until then each is
+reported as `W_DEPRECATED`, whose note gives the `offset=` that stands the door there in every
+release ([Compatibility Tiers §C.3](/spec/compatibility/#c3-how-a-break-is-communicated)).
 
 A door names its column once. A door with neither key, with both, with an `at=` that names no
 anchor, or with an `offset=` that is not a column between the corners is `E_INVALID_MEMBER` and
@@ -689,7 +694,8 @@ server shows the entry's own line on hover.
   [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
   - **`height=`.** How many rows the walls rise.
   - **`to_roof=`.** With `true`, each column of the ring goes on above those rows to the roof over
-    it. See [Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
+    it; with `false`, the walls end at those rows and leave what is above them open. See
+    [Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
 - **`fill`.** A box of its material, or of water poured once the blocks it may hold are placed.
   See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
   - **`from=`.** One corner of the box, a coordinate triple.
@@ -720,8 +726,10 @@ server shows the entry's own line on hover.
     row to the wall. See [§5.4](#54-selectors).
   - **`anchor=`.** The cell of the window `offset=` and `y=` place, `bottom_left` when absent. See
     [Entities §8.2](/spec/entities/#82-anchor-conventions).
-- **`roof`.** A roof over the walls, in the shape its `kind=` names. In a struct with no `walls` it
-  seats on the tallest `column`, and with neither it lies on the base plane. See [Compilation Model
+- **`roof`.** A roof over the walls, in the shape its `kind=` names. A sloped one climbs away from
+  the wall top, and `to_roof=true` on the `walls` closes the gap under it. In a struct with no
+  `walls` a roof seats on the tallest `column`, and with neither it lies on the base plane. See
+  [Compilation Model
   §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
   - **`kind=`.** Its shape: `gable`, `shed`, `hip` or `flat`.
   - **`overhang=`.** How many columns it reaches past the walls on every side.
