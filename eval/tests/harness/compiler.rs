@@ -51,8 +51,8 @@ struct s size=3x3
         evaluation.checked,
         Checked::Compile(
             "error[E_VERSION_CAP]: main.crn:1:1: this file requires version>=26.3 (target \
-             1.21.4).\n  valid java targets: 26.3\n  fix: --target 26.3, or lower the `@requires` \
-             floor\n"
+             1.21.4).\n  valid java targets: 26.3, 26.4.1\n  fix: --target 26.3, or lower the \
+             `@requires` floor\n"
                 .to_owned()
         )
     );

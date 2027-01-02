@@ -211,8 +211,8 @@ fn a_floor_naming_no_release_of_an_edition_makes_none_of_it_buildable() {
         .expect("the row is printed");
     assert_eq!(
         row,
-        "buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)   Bedrock: none \
-         (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)",
+        "buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)   Bedrock: none \
+         (1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70 all refuse)",
         "the floor is a Java release and no Bedrock release",
     );
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
@@ -243,8 +243,8 @@ fn a_string_longer_than_an_nbt_string_holds_makes_no_target_buildable() {
         (
             Some(0),
             Some(
-                "buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3 all refuse)   \
-                 Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)"
+                "buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3, 26.4.1 all refuse)   \
+                 Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70 all refuse)"
             )
         ),
     );
@@ -270,8 +270,8 @@ fn a_scoped_floor_is_weighed_only_against_its_own_edition() {
         .expect("the row is printed");
     assert_eq!(
         row,
-        "buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)   \
-         Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60",
+        "buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)   \
+         Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70",
         "a Java-scoped floor says nothing about Bedrock",
     );
     let json = cairn("info", &[path.to_str().unwrap(), "--format", "json"]);
@@ -410,10 +410,10 @@ fn the_neutral_row_reads_a_floor_a_placed_def_declares() {
          inferred range:            Java: 0.0 .. latest\n\
          edition portability:       Java: portable: 1  degraded: 0  unsupported: 0\n\
          respelled:                 Java: none\n\
-         buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)\n\
+         buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)\n\
          intended targets:          (none declared)\n\
          semantic-sensitive:        Java: (none)\n\
-         recommended test targets:  Java: 1.21.4, 26.3\n\
+         recommended test targets:  Java: 1.21.4, 26.4.1\n\
          verified target:           (no lock)\n",
     );
     assert_eq!(
@@ -444,7 +444,9 @@ fn a_theme_bound_per_edition_is_left_out_of_the_neutral_row() {
         "a floor Bedrock does not inherit must not set the row's edge: {stdout}",
     );
     assert!(
-        stdout.contains("buildable targets:         Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60\n"),
+        stdout.contains(
+            "buildable targets:         Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70\n"
+        ),
         "and the per-edition row refuses nothing, so the two agree: {stdout}",
     );
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
@@ -474,7 +476,9 @@ fn the_declared_range_is_not_an_answer_about_which_versions_build() {
         "the declared floor is the row's lower edge: {stdout}",
     );
     assert!(
-        stdout.contains("buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)"),
+        stdout.contains(
+            "buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)"
+        ),
         "and the derived row names what actually builds: {stdout}",
     );
 
@@ -490,8 +494,8 @@ fn the_declared_range_is_not_an_answer_about_which_versions_build() {
     );
     assert!(
         stdout.contains(
-            "buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)   \
-             Bedrock: 1.21.60, 1.26.60 (1.21.0, 1.21.40 refuse)"
+            "buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)   \
+             Bedrock: 1.21.60, 1.26.60, 1.26.70 (1.21.0, 1.21.40 refuse)"
         ),
         "four of the six supported versions refuse it, on both editions: {stdout}",
     );
@@ -667,12 +671,12 @@ fn the_recommended_row_names_the_buildable_ends_and_the_pair_across_each_boundar
         (
             "",
             chest.to_owned(),
-            "Java: 1.20.4, 1.21, 26.3   Bedrock: 1.21.0, 1.26.60",
+            "Java: 1.20.4, 1.21, 26.4.1   Bedrock: 1.21.0, 1.26.70",
         ),
         (
             "@requires version>=1.21.40\n\n",
             chest.to_owned(),
-            "Java: (none)   Bedrock: 1.21.40, 1.26.60",
+            "Java: (none)   Bedrock: 1.21.40, 1.26.70",
         ),
     ];
     for (head, members, expected) in cases {
@@ -708,8 +712,8 @@ fn the_recommended_row_names_the_buildable_ends_and_the_pair_across_each_boundar
     assert_eq!(
         parsed["recommended_test_targets"],
         serde_json::json!([
-            {"edition": "bedrock", "versions": ["1.21.0", "1.26.60"]},
-            {"edition": "java", "versions": ["1.20.4", "1.21", "26.3"]},
+            {"edition": "bedrock", "versions": ["1.21.0", "1.26.70"]},
+            {"edition": "java", "versions": ["1.20.4", "1.21", "26.4.1"]},
         ]),
     );
 }

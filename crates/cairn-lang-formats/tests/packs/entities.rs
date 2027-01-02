@@ -48,7 +48,7 @@ fn a_painting_the_target_lacks_is_unknown_with_the_versions_that_have_it() {
         PaintingLookup::Unknown {
             registry: "bedrock 1.21.0".to_owned(),
             known: paintings.variants_at("1.21.0").map(str::to_owned).collect(),
-            elsewhere: vec!["1.26.60".to_owned()],
+            elsewhere: vec!["1.26.60".to_owned(), "1.26.70".to_owned()],
         },
     );
     assert_eq!(

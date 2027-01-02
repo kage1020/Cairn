@@ -108,7 +108,7 @@ fn a_java_pair_names_the_other_versions_whose_tables_take_it() {
             DomainFault::UnknownProperty {
                 properties: owned(&["trial_spawner_state"]),
             },
-            &["1.21", "1.21.4", "26.3"],
+            &["1.21", "1.21.4", "26.3", "26.4.1"],
         ),
     );
 }

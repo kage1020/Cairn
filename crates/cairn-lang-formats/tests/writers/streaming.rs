@@ -45,7 +45,7 @@ fn assert_same_bytes(label: &str, what: &str, actual: &[u8], expected: &[u8]) {
 /// Asserts both Java write paths agree with the tree for `array`, at a target on each side of the
 /// `DataVersion` that renames a palette entry's keys.
 fn assert_java_streams_the_tree(label: &str, array: &BlockArray) {
-    for mc_version in ["1.21.4", "26.3"] {
+    for mc_version in ["1.21.4", "26.3", "26.4.1"] {
         let label = format!("{label} at {mc_version}");
         assert_java_target_streams_the_tree(&label, array, mc_version);
     }

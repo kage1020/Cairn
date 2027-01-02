@@ -23,7 +23,8 @@ fn the_recompile_target_is_the_newest_at_or_below_the_world() {
         (4000, Some("1.21")),
         (4189, Some("1.21.4")),
         (5023, Some("26.3")),
-        (9999, Some("26.3")),
+        (5136, Some("26.3")),
+        (9999, Some("26.4.1")),
         (3700, Some("1.20.4")),
         (3699, None),
     ] {

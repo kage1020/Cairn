@@ -319,11 +319,11 @@ fn every_id_the_examples_intern_is_written_as_one_its_target_declares() {
 fn both_packs_declare_the_versions_these_tests_expect_to_walk() {
     assert_eq!(
         supported_versions(builtin_pack(Edition::Java)),
-        vec!["1.20.4", "1.21", "1.21.4", "26.3"],
+        vec!["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"],
     );
     assert_eq!(
         supported_versions(builtin_pack(Edition::Bedrock)),
-        vec!["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
+        vec!["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"],
     );
     for pack in [builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock)] {
         for version in supported_versions(pack) {

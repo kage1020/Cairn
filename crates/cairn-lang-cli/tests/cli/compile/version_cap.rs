@@ -52,7 +52,7 @@ fn the_refusal_names_the_floor_the_target_and_the_fix() {
         stderr,
         format!(
             "error[E_VERSION_CAP]: {}:1:1: this file requires version>=1.21 (target 1.20.4).\n  \
-             valid java targets: 1.21, 1.21.4, 26.3\n  \
+             valid java targets: 1.21, 1.21.4, 26.3, 26.4.1\n  \
              fix: --target 1.21, or lower the `@requires` floor\n",
             fixture.source().display(),
         ),
@@ -79,7 +79,7 @@ fn an_unsatisfiable_floor_says_so_instead_of_suggesting_a_target() {
         stderr,
         format!(
             "error[E_VERSION_CAP]: {}:1:1: this file requires version>=99.0 (target 1.21.4).\n  \
-             supported java targets: 1.20.4, 1.21, 1.21.4, 26.3, latest; none meets every floor \
+             supported java targets: 1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, latest; none meets every floor \
              this build is held to\n  \
              fix: lower the `@requires` floor\n",
             fixture.source().display(),
@@ -219,14 +219,14 @@ fn latest_is_held_to_the_floor_like_any_other_target() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
     assert!(
-        stderr.contains("target 26.3"),
+        stderr.contains("target 26.4.1"),
         "the refusal should name the version `latest` resolved to: {stderr}",
     );
 }
 
 // -- the two editions ------------------------------------------------------
-// Bedrock numbers its releases `1.21.0 / 1.21.40 / 1.21.60 / 1.26.60`, Java
-// `1.20.4 / 1.21 / 1.21.4 / 26.3`.
+// Bedrock numbers its releases `1.21.0 / 1.21.40 / 1.21.60 / 1.26.60 / 1.26.70`, Java
+// `1.20.4 / 1.21 / 1.21.4 / 26.3 / 26.4.1`.
 
 #[test]
 fn a_bedrock_target_is_held_to_the_floor_too() {
@@ -238,7 +238,7 @@ fn a_bedrock_target_is_held_to_the_floor_too() {
         stderr,
         format!(
             "error[E_VERSION_CAP]: {}:1:1: this file requires version>=99.0 (target 1.21.60).\n  \
-             supported bedrock targets: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest; none meets \
+             supported bedrock targets: 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70, latest; none meets \
              every floor this build is held to\n  \
              fix: lower the `@requires` floor\n",
             fixture.source().display(),
@@ -262,7 +262,7 @@ fn bedrock_releases_sharing_a_block_state_version_are_ordered_by_release() {
     let stderr = String::from_utf8(below.stderr).expect("utf-8");
     assert_stream(&stderr, &[(1, 1, "error", "E_VERSION_CAP")]);
     assert!(
-        stderr.contains("valid bedrock targets: 1.26.60\n"),
+        stderr.contains("valid bedrock targets: 1.26.60, 1.26.70\n"),
         "{stderr}",
     );
 }
@@ -457,7 +457,7 @@ fn an_orderable_but_unbuildable_release_is_not_offered_as_a_target() {
     let fixture = Fixture::new(&format!("@requires version>=1.21.11\n{BUILD}"));
     let stderr = String::from_utf8(compile_as(&fixture, "java", "1.21.4").stderr).expect("utf-8");
     assert!(
-        stderr.contains("valid java targets: 26.3\n  fix: --target 26.3, or lower"),
+        stderr.contains("valid java targets: 26.3, 26.4.1\n  fix: --target 26.3, or lower"),
         "the first buildable release above the floor is offered: {stderr}",
     );
     assert!(
@@ -742,8 +742,8 @@ fn an_edit_that_sets_a_body_places_use_to_a_floored_def_is_held_to_its_floor() {
     assert_stream(&stderr, &[(5, 3, "error", "E_VERSION_CAP")]);
     assert_eq!(
         buildable_row(&fixture),
-        "buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)   Bedrock: none \
-         (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)",
+        "buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)   Bedrock: none \
+         (1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70 all refuse)",
     );
 }
 
@@ -756,7 +756,7 @@ fn an_edit_that_sets_a_body_places_use_away_from_a_floored_def_frees_its_floor()
     assert_stream(&stderr, &[(4, 1, "warning", "W_UNUSED_DEF")]);
     assert_eq!(
         buildable_row(&fixture),
-        "buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, \
-         1.21.60, 1.26.60",
+        "buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3, 26.4.1   Bedrock: 1.21.0, 1.21.40, \
+         1.21.60, 1.26.60, 1.26.70",
     );
 }

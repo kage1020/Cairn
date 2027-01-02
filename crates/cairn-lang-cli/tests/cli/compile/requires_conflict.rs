@@ -61,7 +61,7 @@ fn an_unshipped_target_is_refused_after_the_conflict() {
              below, or replace `minecraft:stonebrick` with a block a bedrock target at or above \
              1.21.40 writes\n\
              error: unsupported bedrock target `9.9`. supported targets: 1.21.0, 1.21.40, \
-             1.21.60, 1.26.60, latest\n",
+             1.21.60, 1.26.60, 1.26.70, latest\n",
         ),
     );
     assert_eq!(fixture.artifacts(), Vec::<String>::new());
@@ -182,7 +182,7 @@ fn a_floor_no_carried_version_meets_is_left_to_e_version_cap() {
         run.stderr,
         format!(
             "error[E_VERSION_CAP]: {path}:1:1: this file requires version>=26.3 (target \
-             1.21.0).\n  supported bedrock targets: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest; \
+             1.21.0).\n  supported bedrock targets: 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70, latest; \
              none meets every floor this build is held to\n  fix: lower the `@requires` floor, or \
              build against java\n",
         ),

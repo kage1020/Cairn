@@ -48,7 +48,7 @@ DataFixerUpper は前方向にしか変換できず、情報を失い、対応�
 
 正規トークンを主キーにします。抽象トークンはエディションの `materials` でブロック ID へ写り、正規トークンは自分の ID を名指します。正規のステート、つまり Java のステートは、ステートマップでそのエディションのステートへ写ります。Java が基底なので、Java のステートにマップは要りません。手書きの意味カタログには、違いのある点だけを記録します。
 
-レジストリパックはエディションごとに独立していて、各パックの `pack.json` が自分の `edition` を示します。バージョンを `inherits + diffs` で畳み込むのは 1 つのパックの中だけです。2 つのパックを互いに畳み込まないのは、答える問いが違うからです。Java の表は正規の語彙そのものであり、Bedrock のステートマップはそこ *から* 変換します。Bedrock のあるバージョンのマップが読むのは、その出典が写す元の Java リリースのステートで、それは Java パックのどのバージョンとも限りません。Bedrock の表を Java の表の差分として書けないのはこのためです。1 つのパックの中では、`blocks` コンポーネントが 1 つのバージョンのブロックを、各ステートのプロパティが取る値とともに持ちます。それより後の各バージョンは、1 つ前に並ぶバージョンを継承してその名前を記し、追加したブロック、ステートが変わったブロック、削除した ID を記録します (Java は `1.20.4` → `1.21` → `1.21.4` → `26.3`、Bedrock は `1.21.0` → `1.21.40` → `1.21.60` → `1.26.60`)。
+レジストリパックはエディションごとに独立していて、各パックの `pack.json` が自分の `edition` を示します。バージョンを `inherits + diffs` で畳み込むのは 1 つのパックの中だけです。2 つのパックを互いに畳み込まないのは、答える問いが違うからです。Java の表は正規の語彙そのものであり、Bedrock のステートマップはそこ *から* 変換します。Bedrock のあるバージョンのマップが読むのは、その出典が写す元の Java リリースのステートで、それは Java パックのどのバージョンとも限りません。Bedrock の表を Java の表の差分として書けないのはこのためです。1 つのパックの中では、`blocks` コンポーネントが 1 つのバージョンのブロックを、各ステートのプロパティが取る値とともに持ちます。それより後の各バージョンは、1 つ前に並ぶバージョンを継承してその名前を記し、追加したブロック、ステートが変わったブロック、削除した ID を記録します (Java は `1.20.4` → `1.21` → `1.21.4` → `26.3` → `26.4.1`、Bedrock は `1.21.0` → `1.21.40` → `1.21.60` → `1.26.60` → `1.26.70`)。
 
 ```json
 { "mc_version": "26.3", "inherits": "1.21.4",
@@ -83,7 +83,7 @@ DataFixerUpper は前方向にしか変換できず、情報を失い、対応�
 Bedrock のパックは、ステートマップをさらに 2 つのコンポーネントとして持ちます。`states` は、バージョンごとに 1 つ固定した GeyserMC のマッピングから生成し、パックを抽出するときと読み込むときの両方で、そのバージョンのブロックパレットと照合します。1 つの Java ブロックのステートのうち 1 つの Bedrock ブロックになるものが **ファミリ** をなし、ファミリが書き出す Bedrock の各ステートは、定数か、それを決める最少の Java プロパティを引く表のどちらかです。`ids` は行が写すペアを、Bedrock の ID で、綴りが異なるときはその後に `=` と Java の ID を続けて挙げます (`oak_double_slab=oak_slab`)。
 
 ```json
-{ "mc_versions": ["1.26.60"], "ids": ["acacia_stairs", "andesite_stairs", "..."],
+{ "mc_versions": ["1.26.60", "1.26.70"], "ids": ["acacia_stairs", "andesite_stairs", "..."],
   "java": { "facing": ["north", "south", "west", "east"], "half": ["top", "bottom"],
             "shape": ["straight", "inner_left", "inner_right", "outer_left", "outer_right"],
             "waterlogged": ["true", "false"] },
@@ -108,7 +108,7 @@ Bedrock のパックは、ステートマップをさらに 2 つのコンポー
 両方のパックは `connections` コンポーネントを持ちます。各ブロックが、ガラス板・フェンス・壁・チェスト・レッドストーンダストを隣のブロックとつなぐ規則にとって何であるかを表すものです ([ブロックステート §6.1](/ja/spec/blockstate/#つながり))。これは各バージョンのステートが従う Java リリースから読み取ります。Java ではそのバージョン自身、Bedrock ではそのステートマップが従うリリースです。そのため `ids` は、どちらのパックでも正規のブロックを挙げます。どのブロックが壁、フェンス、フェンスゲートか、どのフェンスが木製か、どのブロックが壁の柱を立てるかは、そのリリースのブロックタグが示し、jar が同梱するフィーチャーパックのタグも含めます。ガラス板はガラス板のステートを持ちフェンスではないブロック、チェストは `type` が `single`、`left`、`right` のいずれかを取るブロック、ダストはゲームが `redstone_wire` と名付けるただ 1 つのブロックで、面でつながることのないブロックはゲームがコードで挙げるものです。隣のダストがブロックのどの面とつながるかもゲームのコードによります。リピーターは向きに沿った 2 面、オブザーバーは背面が横向きのときその背面、どの側からも信号を出すブロックはすべての側で、`buttons` と `pressure_plates` のタグのもの以外は名前で挙げます。各ステートのどの面が頑丈か、そして下の壁のどの部分を覆うかは、ゲームのどのファイルにも書かれていません。そこで抽出スクリプトは、リリースのサーバー jar を起動し、ゲーム自身の規則が呼ぶメソッドを通して、すべてのブロックステートに尋ねます。`extracted` はその jar と、名前を難読化するリリースでは Mojang が公開するマッピングを記録します。答えがステートによって変わるときは、それを決める最少のプロパティを引く表にします。
 
 ```json
-{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_slab", "..."],
+{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"], "ids": ["acacia_slab", "..."],
   "defaults": { "type": "bottom" },
   "sturdy": { "reads": ["type"],
               "map": { "bottom": ["down"], "double": ["down", "up", "north", "south", "west", "east"],
@@ -125,7 +125,7 @@ Bedrock のパックは、ステートマップをさらに 2 つのコンポー
 両方のパックは `conductors` コンポーネントも持ちます。各ブロックのどのステートがレッドストーン動力を伝えるかを表すもので、回路が床の上の部品と接する場所 ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))、ピストンの真上のセルへ動力を伝えるもの ([レッドストーン §14.6](/ja/spec/redstone/#146-エディションの違い))、レッドストーンダストの斜めのつながりを断つもの ([ブロックステート §6.1](/ja/spec/blockstate/#つながり)) を決めます。Java のものはゲームから抽出します。抽出は各バージョンのサーバー jar を起動し、ゲーム自身のレッドストーンが問うメソッドで、すべてのブロックステートに動力を伝えるかを問います。`extracted` はその jar と、名前を難読化したリリースでは Mojang が公開するそのマッピングを示します。Bedrock のブロックパレットにも GeyserMC のマッピングにも伝導の記録はないので、Bedrock のものは手で書きます。各バージョンの表は、そのステートマップが従う Java リリースで動力を伝えるブロックのうちそのマップが挙げるものから、Bedrock の資料が動力を伝えないと示すブロックを除き、Bedrock だけが動力を伝えるようにすると資料が示すブロックを加えたもので、残りの Java の伝導ブロックは、Bedrock での伝導をどの資料も決めないので未決 (unsettled) とします。そのため Bedrock のハチミツブロック、鐘、大きなドリップリーフは動力を伝えます。シーランタンとビーコンは 1.21.30 で伝えなくなったので 1.21.0 でだけ伝え、マングローブの根は 1.21.40 からだけ伝えます。泥、スポナー、コマンドブロックは未決です。`ids` はどちらのパックでも正規のブロックを挙げ、一部のステートでだけ動力を伝えるブロックは、それを決める最少のプロパティを引く表にします。
 
 ```json
-{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_slab", "..."],
+{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"], "ids": ["acacia_slab", "..."],
   "defaults": { "type": "bottom" },
   "conducts": { "reads": ["type"], "map": { "bottom": false, "double": true, "top": false } } }
 ```
@@ -137,7 +137,7 @@ Bedrock のパックは、ステートマップをさらに 2 つのコンポー
 Java のパックは `defaults` コンポーネントも持ちます。各バージョンでの各ブロックの既定のステート、つまりプロパティを省いたパレットのエントリをゲームが置くときの、各プロパティの値です。ブロックの表と同じ `--reports` から抽出します。この報告は各ブロックのステートの 1 つを既定として示します。`cairn diff-blocks` は、リフトが省いたプロパティをこの値として読みます ([エコシステム連携 §12.2.1](/ja/spec/ecosystem-interop/#1221-リフトの差分))。lowering は、ここで `waterlogged=true` になっている乾いたブロックに `waterlogged=false` を書きます ([ブロックステート §6.3](/ja/spec/blockstate/#63-waterlogged))。同じバージョンで同じ既定のステートを持つブロックは 1 つの行にまとめ、プロパティを取らないブロックは行を持ちません。
 
 ```json
-{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_stairs", "..."],
+{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"], "ids": ["acacia_stairs", "..."],
   "defaults": { "facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false" } }
 ```
 
@@ -157,7 +157,7 @@ Java のパックは `renames` コンポーネントも持ちます。古いリ�
 両方のパックは `paintings` コンポーネントも持ちます。ターゲットにできる各バージョンが持つ絵画と、それぞれのブロック単位の `width` と `height` で、`painting` の `variant=` はこれで絵画を示し、その大きさで掛けます ([エンティティ §8.1](/ja/spec/entities/#掛けるエンティティ))。これはゲームから手で書き起こします。Java のものは各バージョンのサーバー jar から書き起こし、1.21 からはそのデータファイルが絵画の大きさを与えます。Bedrock のものは、各バージョンの `blocks` の元になったブロックパレットとともに GeyserMC が同梱する絵画の表から書き起こし、この表は Bedrock が絵画の `Motive` として保存する `spelling` も与えます。行は、同じ絵画を持つバージョンをまとめます。
 
 ```json
-{ "versions": ["1.21", "1.21.4", "26.3"],
+{ "versions": ["1.21", "1.21.4", "26.3", "26.4.1"],
   "paintings": [{"variant": "orb", "width": 4, "height": 4}] }
 ```
 
@@ -221,7 +221,7 @@ ID の誤りには 4 通りの経路があり、修正案はどの経路かで�
 
 もう一方のエディションによるブロックのステートの綴りには、行は要りません。Bedrock のステートマップ ([§10.3](#103-バックエンドはデータテーブル)) が、Java の各ブロックを、そのステートごとに書き出す Bedrock の ID とすでに対応付けており、行より先にマップが答えるからです。Bedrock では、固定したバージョンが宣言していない Java の ID に、そのバージョンがその行のステートを書き出す Bedrock の ID を、そのステートを付けて返します。`raw_block mat=minecraft:redstone_wall_torch[facing=north,lit=false]` には `minecraft:unlit_redstone_torch[facing=north,lit=false]` を返します。そのステートがその ID のもとで別のブロックとして読まれる場合は、ブロックのステートをすべて綴った答えを返します。素の `redstone_torch` は立てた松明なので、素の `minecraft:redstone_wall_torch` には `minecraft:redstone_torch[facing=north,lit=true]` を返します。Java のブロックのステートの外にあるペアは答えから外すので、`minecraft:redstone_wall_torch[facing=up]` には素の ID と同じ答えを返します。Bedrock の ID のどのステートでも見分けられないブロック、たとえば色をブロックエンティティに持つベッドには、マップは答えません。Java では、Bedrock の ID に、ある Bedrock バージョンのマップがその ID として書き出す Java のブロックのうちターゲットが宣言しているものを、それぞれ返します。そのうち、いずれかのバージョンで行のステートを最も多く受け付けるものだけを残します。行のステートは、それぞれ Java のブロックのものでも Bedrock のものでもかまいません。それぞれ、そのブロックの Bedrock の形の中からその ID を選ぶステート (ブロックのファミリがブロックの既定値以外でだけ持つステートも含みます) と、行のステートのうちそのブロックが受け付けるもの、または Bedrock のステートが決める Java のステートを付けて綴り、そのバージョンのマップがその綴りをその ID として書き出すものだけを残します。`minecraft:oak_double_slab` には `minecraft:oak_slab[type=double]` を、`minecraft:flowing_water` には `minecraft:water[level=1]` を (素の `water` は Bedrock が `water` と書き出す水源です)、`minecraft:unlit_redstone_torch` には `minecraft:redstone_torch[lit=false]` と `minecraft:redstone_wall_torch[lit=false]` を返しますが、`minecraft:unlit_redstone_torch[torch_facing_direction=north]` には `minecraft:redstone_wall_torch[facing=south,lit=false]` だけを返します。Java は、Cairn が同梱する Bedrock パックのマップを読みます。注記では、マップの答えが、同じブロックをステートなしで名指すエイリアス行の答えの代わりになります。そしてエイリアスと違い、距離による推測をペイロードからも外します。
 
-誤った ID の 3 つ目は、実在するブロックをバージョンを違えて書いたものです。後のリリースで加わったブロックか、後のリリースで消えたブロックです。バージョンが ID を**書き出す**とは、その表がその ID を宣言し、Bedrock ではさらにステートマップにそのブロックの形があることです。Bedrock では、パレットが ID を宣言していてもステートマップにそのブロックの形がなければ、そのバージョンでは `E_STATE_UNMAPPED` で拒否されるので ([§10.4](#ステートはターゲットでのブロックのステートと照らし合わせる))、そのバージョンはその ID を書き出しません。この種類にはブロックの表とステートマップから答えられるので、エラーは、その ID を書き出すそのエディションのターゲットのうち、固定したターゲットより後で最初のものと、前で最後のものを示します。これはパックが表を持つバージョンで、ブロックが変わったリリースではありません。組み込みの Java の表は 1.20.4、1.21、1.21.4、26.3 を持つので、1.21.5 で加わった `@leaf_litter` は、表の上では 26.3 で初めて書き出されます。修正としては、そのいずれかを `--target` にすることを示します。作者が書いた ID で、それより前のターゲットが書き出さないものには、その ID を初めて書き出すリリースを `@requires <edition> version>=` の下限にすることも示し、そのリリースの上限として最初のターゲットを添えます。下限があれば、そのブロックを書き出さないターゲットは、ID の検査ではなく下限で拒否されます。パックが選んだ ID はパックが直すものなので、下限は示しません。`cairn check --target` は下限に縛られないので、下限を宣言したあとも、古いターゲットではその ID を報告し続けます。そのターゲットを `cairn compile` は下限で拒否します。こうした ID はタイポではないので、距離による検索はしません。Java 1.21 での `@pale_oak_planks` には `dark_oak_planks` ではなく 1.21.4 を示します。エイリアスによる答えはどちらも正しいので、それと並べて先に示します。Bedrock 1.21.0 での `@skeleton_skull` には、1.21.0 が宣言する綴りの `skull` と、`skeleton_skull` を書き出す最初のターゲットの 1.21.60 の両方を示します。1.21.40 のパレットにもこのブロックはありますが、そのステートマップには形がありません。
+誤った ID の 3 つ目は、実在するブロックをバージョンを違えて書いたものです。後のリリースで加わったブロックか、後のリリースで消えたブロックです。バージョンが ID を**書き出す**とは、その表がその ID を宣言し、Bedrock ではさらにステートマップにそのブロックの形があることです。Bedrock では、パレットが ID を宣言していてもステートマップにそのブロックの形がなければ、そのバージョンでは `E_STATE_UNMAPPED` で拒否されるので ([§10.4](#ステートはターゲットでのブロックのステートと照らし合わせる))、そのバージョンはその ID を書き出しません。この種類にはブロックの表とステートマップから答えられるので、エラーは、その ID を書き出すそのエディションのターゲットのうち、固定したターゲットより後で最初のものと、前で最後のものを示します。これはパックが表を持つバージョンで、ブロックが変わったリリースではありません。組み込みの Java の表は 1.20.4、1.21、1.21.4、26.3、26.4.1 を持つので、1.21.5 で加わった `@leaf_litter` は、表の上では 26.3 で初めて書き出されます。修正としては、そのいずれかを `--target` にすることを示します。作者が書いた ID で、それより前のターゲットが書き出さないものには、その ID を初めて書き出すリリースを `@requires <edition> version>=` の下限にすることも示し、そのリリースの上限として最初のターゲットを添えます。下限があれば、そのブロックを書き出さないターゲットは、ID の検査ではなく下限で拒否されます。パックが選んだ ID はパックが直すものなので、下限は示しません。`cairn check --target` は下限に縛られないので、下限を宣言したあとも、古いターゲットではその ID を報告し続けます。そのターゲットを `cairn compile` は下限で拒否します。こうした ID はタイポではないので、距離による検索はしません。Java 1.21 での `@pale_oak_planks` には `dark_oak_planks` ではなく 1.21.4 を示します。エイリアスによる答えはどちらも正しいので、それと並べて先に示します。Bedrock 1.21.0 での `@skeleton_skull` には、1.21.0 が宣言する綴りの `skull` と、`skeleton_skull` を書き出す最初のターゲットの 1.21.60 の両方を示します。1.21.40 のパレットにもこのブロックはありますが、そのステートマップには形がありません。
 
 そのエディションのどのターゲットも書き出さない ID は、パレットに載っているバージョンがあっても、どのバージョンも宣言しない ID と同じように答えます。ターゲットは示さず、距離による検索をします。どの `--target` でもそのブロックはビルドできないからです。
 
@@ -334,7 +334,7 @@ error[E_REQUIRES_CONFLICT]: shed.crn:1:1: this file requires bedrock version>=1.
 
 ### 下限にはエディションを指定できる
 
-Java のリリースは `1.20.4 / 1.21 / 1.21.4 / 26.3`、Bedrock のリリースは `1.21.0 / 1.21.40 / 1.21.60 / 1.26.60` と進みます。2 つは別の尺度で、一方の採番で書いた下限は、もう一方では何の意味も持ちません。そこで下限には、どちらの採番で書いたかを指定できます。
+Java のリリースは `1.20.4 / 1.21 / 1.21.4 / 26.3 / 26.4.1`、Bedrock のリリースは `1.21.0 / 1.21.40 / 1.21.60 / 1.26.60 / 1.26.70` と進みます。2 つは別の尺度で、一方の採番で書いた下限は、もう一方では何の意味も持ちません。そこで下限には、どちらの採番で書いたかを指定できます。
 
 ```
 @requires java    version>=1.21.4
@@ -369,10 +369,10 @@ registry compatibility:    1.21.40 .. latest
 inferred range:            Java: 0.0 .. latest   Bedrock: 1.21.40 .. latest
 edition portability:       Java: portable: 42  degraded: 0  unsupported: 0   Bedrock: portable: 38  degraded: 3  unsupported: 1
 respelled:                 Java: none   Bedrock: minecraft:oak_sign
-buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3 all refuse)   Bedrock: 1.21.40, 1.21.60, 1.26.60 (1.21.0 refuses)
+buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3, 26.4.1 all refuse)   Bedrock: 1.21.40, 1.21.60, 1.26.60, 1.26.70 (1.21.0 refuses)
 intended targets:          1.21.40, 1.21.60
 semantic-sensitive:        Java: yard_water(cauldron split @1.17), yard_wall(wall connections @1.16)   Bedrock: (none)
-recommended test targets:  Java: (none)   Bedrock: 1.21.40, 1.26.60
+recommended test targets:  Java: (none)   Bedrock: 1.21.40, 1.26.70
 verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.11.0
 ```
 
@@ -418,10 +418,10 @@ registry compatibility:    1.20.4 .. latest
 inferred range:            Java: 1.21.4 .. latest
 edition portability:       Java: portable: 2  degraded: 0  unsupported: 0
 respelled:                 Java: none
-buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)
+buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)
 intended targets:          (none declared)
 semantic-sensitive:        Java: (none)
-recommended test targets:  Java: 1.21.4, 26.3
+recommended test targets:  Java: 1.21.4, 26.4.1
 verified target:           (no lock)
 ```
 
@@ -516,10 +516,10 @@ respelled:                 Java: minecraft:chain, minecraft:cauldron   Bedrock: 
 各トークンは、テーマのスロット、セレクタ行、`path=` のいずれかがそれを割り当てる位置で、書き出す ID と表の組ごとに 1 回、その ID を書き出すバージョンとともに stderr に出力します。
 
 ```text
-note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, per the registry pack's alias table
-note: shop.crn:4:16: `minecraft:cauldron` is written `minecraft:water_cauldron` at java 1.20.4, 1.21, 1.21.4, 26.3, per the registry pack's meaning table
-note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at bedrock 1.26.60, per the registry pack's alias table
-note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60, per the registry pack's state map
+note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, 26.4.1, per the registry pack's alias table
+note: shop.crn:4:16: `minecraft:cauldron` is written `minecraft:water_cauldron` at java 1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, per the registry pack's meaning table
+note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at bedrock 1.26.60, 1.26.70, per the registry pack's alias table
+note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70, per the registry pack's state map
 ```
 
 ID は構造ファイルが名指すものなので、Bedrock が自分の ID のまま書き出すトークンは挙げません。`@cauldron[fluid=water]` は Bedrock の `cauldron` で、水はステートに入ります。raw ブロックは自分が書き出す ID を名指し、カタログトークンは作者ではなくパックの選んだものなので、どちらも挙げません。下限より下のバージョンは、どのビルドもそれを書き出さないので考慮しません。トークンのステートを拒否するバージョンも同じで、`@oak_sign[rotation=99]` はどの Bedrock のバージョンも拒否します。
@@ -568,7 +568,7 @@ ID は構造ファイルが名指すものなので、Bedrock が自分の ID �
 
 `findings` は [Lint §11.2](/ja/spec/lint/#112-機械可読ペイロード) が指摘を表すのと同じ形で、実行時にそのバージョンの下に stderr へ出力するものと同じ指摘です。この行によって同節の内容は変わりません。これらは `{"diagnostics": [ ... ]}` の文書ではなくレポートの中に入り、レポートは拒否ではないからです。
 
-テキストの行からは、これらは何もわかりません。`buildable targets: Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)` は 5 つの原因のどれでも成り立ちます。どの原因も stderr には出ますが、形は同じではありません。下限に関する 2 つの原因は行の位置を持つ `note:` として、落ちたスコープは位置を持たずスコープ名だけを示す `note:` として、ライターが書き出せないエントリはそのエントリを示す `note:` として、拒否された lowering はそのバージョンの下に指摘そのものとして、それぞれの位置とともに出力します。`reason` が補うのは、この情報を読み取れない JSON の側です。
+テキストの行からは、これらは何もわかりません。`buildable targets: Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70 all refuse)` は 5 つの原因のどれでも成り立ちます。どの原因も stderr には出ますが、形は同じではありません。下限に関する 2 つの原因は行の位置を持つ `note:` として、落ちたスコープは位置を持たずスコープ名だけを示す `note:` として、ライターが書き出せないエントリはそのエントリを示す `note:` として、拒否された lowering はそのバージョンの下に指摘そのものとして、それぞれの位置とともに出力します。`reason` が補うのは、この情報を読み取れない JSON の側です。
 
 ### `semantic-sensitive` の行
 
@@ -587,7 +587,7 @@ ID は構造ファイルが名指すものなので、Bedrock が自分の ID �
 
 各バージョンは 1 回ずつ、エディションのバージョン表の順に古いものから並べます。意味が変わりうるメンバーのないソースは、ビルドできる最も古いバージョンと最も新しいバージョンだけになります。ビルドできるバージョンがどの境界についても片側にしかないソースも同じです。どのバージョンでもビルドできないエディションは `(none)` です。`--format json` はこの行を `recommended_test_targets` として、指定されたエディションごとに 1 件の `{edition, versions}` を、指定された順に出力します。
 
-ビルドできる最も古いバージョンと最も新しいバージョンは、ビルドが対応をうたう範囲の両端です。その間にある境界では 1 つのソースが 2 通りに読まれるので、この行は、境界に最も近いビルドできるバージョンを両側に 1 つずつ加えます。2 通りの読み方を両方示す、最も近い組です。範囲の外の境界をまたいでも、このソースのビルドには違いが出ないので、`semantic-sensitive` の行がそのメンバーを挙げていても、この行には入れません。サポート対象のすべてのバージョンでビルドでき、Java 1.20.5 でアイテムフォーマットが変わるチェストを持つソースは、`Java: 1.20.4, 1.21, 26.3   Bedrock: 1.21.0, 1.26.60` になります。1.20.4 と 1.21 が 1.20.5 の両側にあり、1.21.4 で確かめられることは 1.21 と 26.3 で確かめられるからです。
+ビルドできる最も古いバージョンと最も新しいバージョンは、ビルドが対応をうたう範囲の両端です。その間にある境界では 1 つのソースが 2 通りに読まれるので、この行は、境界に最も近いビルドできるバージョンを両側に 1 つずつ加えます。2 通りの読み方を両方示す、最も近い組です。範囲の外の境界をまたいでも、このソースのビルドには違いが出ないので、`semantic-sensitive` の行がそのメンバーを挙げていても、この行には入れません。サポート対象のすべてのバージョンでビルドでき、Java 1.20.5 でアイテムフォーマットが変わるチェストを持つソースは、`Java: 1.20.4, 1.21, 26.4.1   Bedrock: 1.21.0, 1.26.70` になります。1.20.4 と 1.21 が 1.20.5 の両側にあり、1.21.4 で確かめられることは 1.21 と 26.4.1 で確かめられるからです。
 
 ほかの行と同じく、この行は報告するだけで、何も拒否しません。ビルドできるバージョンをこの行が挙げなくても、そのバージョンでビルドできることに変わりはありません。
 

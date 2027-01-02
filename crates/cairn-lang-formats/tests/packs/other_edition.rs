@@ -12,12 +12,8 @@ use indexmap::IndexMap;
 
 use crate::common::{latest, lower_source, supported_versions};
 
-/// Blocks Bedrock 1.26.60 adds from a drop no Java version the pack carries has reached yet.
-const AHEAD_OF_JAVA: [&str; 3] = [
-    "minecraft:disc_press",
-    "minecraft:ice_crystal",
-    "minecraft:icicle",
-];
+/// A block Bedrock 1.26.60 alone declares, ahead of a drop, and no Java version has had.
+const AHEAD_OF_JAVA: [&str; 1] = ["minecraft:disc_press"];
 
 /// Each finding's code, the source text it points at, its primary message and its notes.
 fn findings<'s>(

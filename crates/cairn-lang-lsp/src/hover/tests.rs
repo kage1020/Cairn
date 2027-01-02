@@ -969,23 +969,23 @@ fn a_canonical_token_shows_each_id_a_version_writes_it_under() {
             "oak_sign",
             "`minecraft:oak_sign`",
             "`minecraft:oak_sign`, written `minecraft:standing_sign` at 1.21.0, 1.21.40, 1.21.60, \
-             1.26.60",
+             1.26.60, 1.26.70",
         ),
         (
             "chain",
-            "`minecraft:chain`, written `minecraft:iron_chain` at 26.3",
-            "`minecraft:chain`, written `minecraft:iron_chain` at 1.26.60",
+            "`minecraft:chain`, written `minecraft:iron_chain` at 26.3, 26.4.1",
+            "`minecraft:chain`, written `minecraft:iron_chain` at 1.26.60, 1.26.70",
         ),
         (
             "cauldron[fluid=water]",
             "`minecraft:cauldron[fluid=water]`, written `minecraft:water_cauldron` at 1.20.4, \
-             1.21, 1.21.4, 26.3",
+             1.21, 1.21.4, 26.3, 26.4.1",
             "`minecraft:cauldron[fluid=water]`",
         ),
         (
             "cherry_wood",
             "`minecraft:cherry_wood`",
-            "`minecraft:cherry_wood`, built only at 1.21.0, 1.21.60, 1.26.60",
+            "`minecraft:cherry_wood`, built only at 1.21.0, 1.21.60, 1.26.60, 1.26.70",
         ),
         // 1.21.4 has the block with `active=`, and later versions with the other state.
         (

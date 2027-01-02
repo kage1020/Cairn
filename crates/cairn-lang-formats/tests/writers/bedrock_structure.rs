@@ -360,7 +360,7 @@ fn a_water_block_shares_the_slot_a_waterlogged_block_holds() {
 #[test]
 fn the_water_layer_holds_still_water_at_every_version() {
     let ba = row_of(&[wet(stair(OAK_STAIRS, "north", "straight"))]);
-    for version in ["1.21.0", "1.21.40", "1.21.60", "1.26.60"] {
+    for version in ["1.21.0", "1.21.40", "1.21.60", "1.26.60", "1.26.70"] {
         let target = resolve_bedrock_target(version).expect("known target");
         let (root, _) = build_at(&ba, &target).expect("build");
         let entries = block_palette(&root);

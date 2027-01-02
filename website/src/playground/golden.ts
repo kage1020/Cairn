@@ -20,7 +20,7 @@ export const golden = [
           "valid": [
             "1.21",
             "1.21.4",
-            "26.3"
+            "26.3", "26.4.1"
           ]
         },
         "end_col": 24,
@@ -28,7 +28,7 @@ export const golden = [
         "line": 1,
         "notes": [
           {
-            "message": "valid java targets: 1.21, 1.21.4, 26.3"
+            "message": "valid java targets: 1.21, 1.21.4, 26.3, 26.4.1"
           },
           {
             "message": "fix: --target 1.21, or lower the `@requires` floor"

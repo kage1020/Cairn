@@ -104,7 +104,7 @@ fn an_instrument_is_checked_against_the_pinned_versions_note_block() {
              dragon, wither_skeleton, piglin, custom_head"
                 .to_owned(),
             vec![
-                "`instrument=trumpet` is valid at 26.3: pass that version as `--target`, or give \
+                "`instrument=trumpet` is valid at 26.3, 26.4.1: pass one of them as `--target`, or give \
                  `instrument=` a value java 1.21.4 takes"
                     .to_owned(),
             ],

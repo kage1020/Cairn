@@ -675,7 +675,7 @@ fn a_target_a_floor_refuses_is_refused_at_the_floor_and_pins_no_version() {
     assert_eq!(
         found[0].message,
         "this file requires version>=1.21.4 (target 1.21)\n\
-         note: valid java targets: 1.21.4, 26.3\n\
+         note: valid java targets: 1.21.4, 26.3, 26.4.1\n\
          note: fix: set `cairn.target` to 1.21.4, or lower the `@requires` floor",
     );
     assert_eq!(
@@ -685,7 +685,7 @@ fn a_target_a_floor_refuses_is_refused_at_the_floor_and_pins_no_version() {
             "edition": "java",
             "target": "1.21",
             "floor": "version>=1.21.4",
-            "valid": ["1.21.4", "26.3"],
+            "valid": ["1.21.4", "26.3", "26.4.1"],
         })),
     );
     assert_eq!(

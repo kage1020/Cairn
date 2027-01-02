@@ -98,8 +98,8 @@ release its source maps from, which need not be any version of the Java pack, so
 cannot be written as a diff over a Java one. Inside one pack the `blocks` component holds one
 version's blocks, each with the values every state property takes. Each later version inherits the
 one listed before it and names it, with the blocks it adds, the blocks whose states it changes, and
-the IDs it removes (Java `1.20.4` → `1.21` → `1.21.4` → `26.3`, Bedrock `1.21.0` → `1.21.40` →
-`1.21.60` → `1.26.60`):
+the IDs it removes (Java `1.20.4` → `1.21` → `1.21.4` → `26.3` → `26.4.1`, Bedrock `1.21.0` →
+`1.21.40` → `1.21.60` → `1.26.60` → `1.26.70`):
 
 ```json
 { "mc_version": "26.3", "inherits": "1.21.4",
@@ -160,7 +160,7 @@ over the fewest Java properties that decide it. `ids` names the pairs a row maps
 then `=` and the Java ID when the two are spelled apart (`oak_double_slab=oak_slab`):
 
 ```json
-{ "mc_versions": ["1.26.60"], "ids": ["acacia_stairs", "andesite_stairs", "..."],
+{ "mc_versions": ["1.26.60", "1.26.70"], "ids": ["acacia_stairs", "andesite_stairs", "..."],
   "java": { "facing": ["north", "south", "west", "east"], "half": ["top", "bottom"],
             "shape": ["straight", "inner_left", "inner_right", "outer_left", "outer_right"],
             "waterlogged": ["true", "false"] },
@@ -240,7 +240,7 @@ jar and, for a release that obfuscates its names, the mappings Mojang publishes 
 lookup over the fewest properties that decide it where it varies:
 
 ```json
-{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_slab", "..."],
+{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"], "ids": ["acacia_slab", "..."],
   "defaults": { "type": "bottom" },
   "sturdy": { "reads": ["type"],
               "map": { "bottom": ["down"], "double": ["down", "up", "north", "south", "west", "east"],
@@ -288,7 +288,7 @@ both, and a block that conducts in some of its states only is a lookup over the 
 that decide it:
 
 ```json
-{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_slab", "..."],
+{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"], "ids": ["acacia_slab", "..."],
   "defaults": { "type": "bottom" },
   "conducts": { "reads": ["type"], "map": { "bottom": false, "double": true, "top": false } } }
 ```
@@ -319,7 +319,7 @@ Interop §12.2.1](/spec/ecosystem-interop/#1221-diffing-a-lift)), and lowering w
 share a row, and a block that takes no property has none:
 
 ```json
-{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_stairs", "..."],
+{ "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3", "26.4.1"], "ids": ["acacia_stairs", "..."],
   "defaults": { "facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false" } }
 ```
 
@@ -367,7 +367,7 @@ gives the `spelling` Bedrock saves a painting's `Motive` as. Rows group the vers
 their paintings:
 
 ```json
-{ "versions": ["1.21", "1.21.4", "26.3"],
+{ "versions": ["1.21", "1.21.4", "26.3", "26.4.1"],
   "paintings": [{"variant": "orb", "width": 4, "height": 4}] }
 ```
 
@@ -588,18 +588,18 @@ none refuses the block as `E_STATE_UNMAPPED`
 The block tables and state maps answer this kind, so the error names the targets of the edition
 nearest the pinned one on either side that write the ID: the first after it and the last before it.
 They are the versions the pack carries a table for, not the releases that changed the block: the
-built-in Java tables carry 1.20.4, 1.21, 1.21.4 and 26.3, so `@leaf_litter`, which 1.21.5 added, is
-first written at 26.3 as far as they say. The fix offered is a `--target` among them. For an ID the
-author named that no earlier target writes, it also offers an `@requires <edition> version>=` floor
-at the first release that writes it, with the first target as that release's upper bound, so a
-target that does not write the block is refused at the floor instead; an ID the pack chose is the
-pack's to fix and gets no floor. `cairn check --target` is not held to the floors, so it keeps
-reporting the ID at an older target once the floor is declared, where `cairn compile` refuses the
-target at the floor. Such an ID is no typo, so no distance search runs for it: `@pale_oak_planks` on
-Java 1.21 is answered with 1.21.4, not with `dark_oak_planks`. An alias answer still stands beside
-it, and comes first, since both are true: `@skeleton_skull` on Bedrock 1.21.0 is answered with both
-`skull`, the spelling 1.21.0 declares, and 1.21.60, the first target that writes `skeleton_skull`.
-The palette of 1.21.40 lists the block too, but its state map has no form for it.
+built-in Java tables carry 1.20.4, 1.21, 1.21.4, 26.3 and 26.4.1, so `@leaf_litter`, which 1.21.5
+added, is first written at 26.3 as far as they say. The fix offered is a `--target` among them. For
+an ID the author named that no earlier target writes, it also offers an `@requires <edition>
+version>=` floor at the first release that writes it, with the first target as that release's upper
+bound, so a target that does not write the block is refused at the floor instead; an ID the pack
+chose is the pack's to fix and gets no floor. `cairn check --target` is not held to the floors, so
+it keeps reporting the ID at an older target once the floor is declared, where `cairn compile`
+refuses the target at the floor. Such an ID is no typo, so no distance search runs for it:
+`@pale_oak_planks` on Java 1.21 is answered with 1.21.4, not with `dark_oak_planks`. An alias answer
+still stands beside it, and comes first, since both are true: `@skeleton_skull` on Bedrock 1.21.0 is
+answered with both `skull`, the spelling 1.21.0 declares, and 1.21.60, the first target that writes
+`skeleton_skull`. The palette of 1.21.40 lists the block too, but its state map has no form for it.
 
 An ID no target of the edition writes, even one some version's palette lists, is answered as an ID
 no version declares: no target is named, and the distance search runs, since no `--target` would
@@ -875,9 +875,9 @@ on a `theme` that only this edition binds, gets no scope offered either: it woul
 
 ### A floor may name its edition
 
-Java releases run `1.20.4 / 1.21 / 1.21.4 / 26.3` and Bedrock `1.21.0 / 1.21.40 / 1.21.60 /
-1.26.60`. The two are different scales, and a floor written in one of them means nothing in the
-other. So a floor may say which it is written in:
+Java releases run `1.20.4 / 1.21 / 1.21.4 / 26.3 / 26.4.1` and Bedrock `1.21.0 / 1.21.40 / 1.21.60 /
+1.26.60 / 1.26.70`. The two are different scales, and a floor written in one of them means nothing
+in the other. So a floor may say which it is written in:
 
 ```
 @requires java    version>=1.21.4
@@ -956,10 +956,10 @@ registry compatibility:    1.21.40 .. latest
 inferred range:            Java: 0.0 .. latest   Bedrock: 1.21.40 .. latest
 edition portability:       Java: portable: 42  degraded: 0  unsupported: 0   Bedrock: portable: 38  degraded: 3  unsupported: 1
 respelled:                 Java: none   Bedrock: minecraft:oak_sign
-buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3 all refuse)   Bedrock: 1.21.40, 1.21.60, 1.26.60 (1.21.0 refuses)
+buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3, 26.4.1 all refuse)   Bedrock: 1.21.40, 1.21.60, 1.26.60, 1.26.70 (1.21.0 refuses)
 intended targets:          1.21.40, 1.21.60
 semantic-sensitive:        Java: yard_water(cauldron split @1.17), yard_wall(wall connections @1.16)   Bedrock: (none)
-recommended test targets:  Java: (none)   Bedrock: 1.21.40, 1.26.60
+recommended test targets:  Java: (none)   Bedrock: 1.21.40, 1.26.70
 verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.11.0
 ```
 
@@ -1045,10 +1045,10 @@ registry compatibility:    1.20.4 .. latest
 inferred range:            Java: 1.21.4 .. latest
 edition portability:       Java: portable: 2  degraded: 0  unsupported: 0
 respelled:                 Java: none
-buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)
+buildable targets:         Java: 1.21.4, 26.3, 26.4.1 (1.20.4, 1.21 refuse)
 intended targets:          (none declared)
 semantic-sensitive:        Java: (none)
-recommended test targets:  Java: 1.21.4, 26.3
+recommended test targets:  Java: 1.21.4, 26.4.1
 verified target:           (no lock)
 ```
 
@@ -1279,10 +1279,10 @@ Each token is named on stderr where a theme slot, a selector row or a `path=` bi
 written and table, with the versions that write that ID:
 
 ```text
-note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, per the registry pack's alias table
-note: shop.crn:4:16: `minecraft:cauldron` is written `minecraft:water_cauldron` at java 1.20.4, 1.21, 1.21.4, 26.3, per the registry pack's meaning table
-note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at bedrock 1.26.60, per the registry pack's alias table
-note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60, per the registry pack's state map
+note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at java 26.3, 26.4.1, per the registry pack's alias table
+note: shop.crn:4:16: `minecraft:cauldron` is written `minecraft:water_cauldron` at java 1.20.4, 1.21, 1.21.4, 26.3, 26.4.1, per the registry pack's meaning table
+note: shop.crn:2:17: `minecraft:chain` is written `minecraft:iron_chain` at bedrock 1.26.60, 1.26.70, per the registry pack's alias table
+note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` at bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60, 1.26.70, per the registry pack's state map
 ```
 
 The ID is the one the structure file names, so a token Bedrock writes back under its own ID is not
@@ -1377,12 +1377,12 @@ unchanged by this row: these ride inside the report rather than in the `{"diagno
 document, and a report is not a refusal.
 
 The text rows say none of this. `buildable targets: Bedrock: none (1.21.0, 1.21.40, 1.21.60,
-1.26.60 all refuse)` is true for every one of the five causes. Each cause is reported on stderr as
-well, though not in the same shape: the two floor causes print a `note:` carrying the position of
-the line, a dropped scope prints a `note:` naming the scope and no position, an entry the writer
-cannot carry prints a `note:` naming the entry, and a refused lowering prints the findings
-themselves under the version, each with its own position. Only the JSON lacks them, and `reason`
-fills that gap.
+1.26.60, 1.26.70 all refuse)` is true for every one of the five causes. Each cause is reported on
+stderr as well, though not in the same shape: the two floor causes print a `note:` carrying the
+position of the line, a dropped scope prints a `note:` naming the scope and no position, an entry
+the writer cannot carry prints a `note:` naming the entry, and a refused lowering prints the
+findings themselves under the version, each with its own position. Only the JSON lacks them, and
+`reason` fills that gap.
 
 ### The `semantic-sensitive` row
 
@@ -1427,8 +1427,8 @@ them is where one source is read two ways, so the row adds the two buildable ver
 one on each side: the closest pair that shows both readings. A boundary outside them changes nothing
 a build of this source meets, and the row leaves it out though the `semantic-sensitive` row lists
 the member. A source that builds at every supported version and holds a chest, whose item format
-changes at Java 1.20.5, gets `Java: 1.20.4, 1.21, 26.3   Bedrock: 1.21.0, 1.26.60`: 1.20.4 and 1.21
-lie either side of 1.20.5, and 1.21.4 shows nothing that 1.21 and 26.3 do not.
+changes at Java 1.20.5, gets `Java: 1.20.4, 1.21, 26.4.1   Bedrock: 1.21.0, 1.26.70`: 1.20.4 and
+1.21 lie either side of 1.20.5, and 1.21.4 shows nothing that 1.21 and 26.4.1 do not.
 
 Like the other rows, it reports and refuses nothing. A buildable version it leaves out builds all the
 same.
