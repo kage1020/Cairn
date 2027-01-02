@@ -230,9 +230,8 @@ pub(super) fn paint_member(
     }
 }
 
-/// Lay a `floor` on its level's base row, over every cell of the footprint no wall holds there and
-/// no slope of the roof passes under (`spec/compilation` "Level grouping and volume derivation"), or
-/// refuse one with no such cell.
+/// Lay a `floor` on its level's base row, over the cells `spec/compilation` "Level grouping and
+/// volume derivation" gives it, or refuse one with none.
 fn fill_floor(
     member: &Member,
     y: u32,
@@ -261,11 +260,11 @@ fn fill_floor(
     if laid.is_empty() {
         diagnostics.push(diag_invalid_member(
             member,
-            "none of this floor is laid: walls and the slope of the roof take every cell of its row"
+            "none of this floor is laid: walls and the roof take every cell of its row"
                 .to_owned(),
             vec![
-                "remove it, or move its `level` to a row that the walls leave open inside them and \
-                 the roof does not pass"
+                "remove it, or move its `level` to a row that the walls and the roof leave cells of \
+                 open"
                     .to_owned(),
             ],
         ));

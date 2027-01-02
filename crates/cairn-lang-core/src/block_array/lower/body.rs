@@ -149,7 +149,6 @@ pub(super) fn lower_body_to_block_array<'a>(
         interior_h,
         seat,
         rise: volume.raisers.rise(),
-        own_rows: volume.raisers.own_rows(),
         wall_column: WallColumn::from_walls(painting_walls.iter().copied()),
         painting_walls,
         walls_rise: walls_rise_to_roof(&flattened, scope, registry, theme_missing, seat),
