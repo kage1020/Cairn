@@ -7,8 +7,10 @@ import Playground from '../../components/Playground.astro';
 
 Edit the source below and it compiles as you type: the same compiler as the `cairn` CLI, built to
 WebAssembly from [`cairn-lang-wasm`](https://github.com/kage1020/Cairn/tree/main/crates/cairn-lang-wasm)
-and run in your browser, so nothing you write leaves the page. Each build is
-`cairn compile --edition <edition> --target <target>`, with the built-in registry packs.
+and run in your browser, so nothing you write leaves the page. The browser keeps your text, so it is
+still here after a reload or on your next visit, and **Reset to the example** puts the example's own
+back. Each build is `cairn compile --edition <edition> --target <target>`, with the built-in registry
+packs.
 
 <Playground lang="en" />
 
