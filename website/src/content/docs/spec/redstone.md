@@ -220,16 +220,18 @@ so. That binding is a sensor's `->` tail, an actuator's key, or the key of a pat
 actuator, wherever it names a `sig.` signal. One that synthesis refuses, such as a tail on an
 actuator or a value outside `sig.`, reaches no netlist, and the finding does not mention it.
 
-**How a component is turned.** A `lever` or `button` hangs on the face of the wall cell its anchor
-names (`face=wall`), looking away from that wall: into the struct from `inside.<side>`, out of it
-from `<side>.outside`. An `observer`, `piston` or `dispenser` looks away from its wall too unless
-its `facing=` turns it: `in` and `out` are into and out of the struct, `left` and `right` run along
-the wall toward and away from `offset=0`, and `up` and `down` are vertical. That is the way its
-front looks: the cell an observer watches, the way a piston pushes and the way a dispenser fires.
-Any other word, a compass direction among them, is `E_INVALID_MEMBER`, and the component is not
-placed. The message lists the words, and for a compass direction it names the word that turns the
-component that way from its wall, since a compass direction would mean a different thing on each
-wall. A `daylight` and a `lamp` look no way and take no `facing=`.
+**How a component is turned.** A `lever`, `button`, `observer`, `piston` or `dispenser` looks away
+from its wall, into the struct from `inside.<side>` and out of it from `<side>.outside`, unless its
+`facing=` turns it: `in` and `out` are into and out of the struct, `left` and `right` run along the
+wall toward and away from `offset=0`, and `up` and `down` are vertical. That is the way the front of
+the last three looks: the cell an observer watches, the way a piston pushes and the way a dispenser
+fires. A lever or button hangs on the block behind it. With no `facing=` that is the wall cell its
+anchor names (`face=wall`). `facing=up` stands it on the block under it (`face=floor`) and
+`facing=down` hangs it from the block over it (`face=ceiling`), in both with a blockstate `facing`
+away from the wall. Any other word, a compass direction among them, is `E_INVALID_MEMBER`, and the
+component is not placed. The message lists the words, and for a compass direction it names the word
+that turns the component that way from its wall, since a compass direction would mean a different
+thing on each wall. A `daylight` and a `lamp` look no way and take no `facing=`.
 
 `sticky=true` builds a `piston` as a sticky piston, and `sticky=false` or no `sticky=` as a plain
 one. A `facing=` that is not a word, or a `sticky=` that is not `true` or `false`, is
@@ -250,9 +252,9 @@ Themes](/spec/materials-themes/#tier-1-tokens)), a piston from `@piston.default`
 `sticky=true`, `@piston.sticky`. No `mat_slot=` chooses among them, so one on it is
 `W_IGNORED_ARGUMENT`.
 
-**What a lever or button hangs on is not refused.** It is written against whatever the wall cell
-holds, whether or not that block is one the game lets it hang on. Where no `walls` paints that
-cell, or paints it with a block whose face cannot hold one, the game drops the lever or button as
+**What a lever or button hangs on is not refused.** It is written against whatever the cell behind
+it holds, whether or not that block is one the game lets it hang on. Where no member paints that
+cell, or one paints it with a block whose face cannot hold a lever or button, the game drops it as
 soon as a block update reaches it, and `cairn check` or `cairn compile` pinned to a target warns
 `W_NO_ATTACHMENT_FACE` ([Lint](/spec/lint/#constraint-checks)).
 
@@ -458,17 +460,17 @@ power between it and the top layer:
 | Component | Where it stands | What meets it |
 |---|---|---|
 | `pressure_plate` | `y = 0`, or `y = 1` on a block | at `y = 0`, a block under it, which it powers, and dust under that; at `y = 1`, dust under the block it stands on, which it powers whole |
-| `lever`, `button` | `y = 0` | dust under it |
+| `lever`, `button` | `y = 0`, or standing, `facing=up`, at `y = 1` on a block | at `y = 0`, dust under it, or for a standing one a block under it, which it powers, and dust under that; at `y = 1`, dust under the block it stands on, which it powers whole |
 | `daylight` | `y = 0` | dust under it, then a repeater, since its strength follows the sky |
 | `observer` | looking up, `facing=up`, at `y = 0`, or at `y = 1` over a block | dust under its back, or under the block its back powers whole, then a two-tick repeater that holds its one-tick pulse for a stage |
 | `door` | `y = 1`, over a block | the riser's upper torch, under that block, which it powers |
 | `lamp`, `piston`, `dispenser` | `y = 0`, or `y = 1` over a block | the riser's upper torch, under it or under the block it stands on |
 
 A block **passes power** when the game makes it conduct redstone power: power given it whole, by the
-plate or observer on it or by the riser's torch under it, reaches each block next to it, above,
-below or at a side, so the dust under it and the door on it take it. The game decides that for each
-state of each block, and the editions and their versions decide some blocks apart, so each
-edition's registry pack records it for each version in its `conductors` table ([Versioning and
+plate, observer, lever or button on it or by the riser's torch under it, reaches each block next to
+it, above, below or at a side, so the dust under it and the door on it take it. The game decides
+that for each state of each block, and the editions and their versions decide some blocks apart, so
+each edition's registry pack records it for each version in its `conductors` table ([Versioning and
 Editions §10.3](/spec/versioning-editions/#103-backend--data-tables)). On both editions `@stone`,
 `@oak_planks` and a double slab pass power, whichever id spells it, `@oak_slab[type=double]` or
 Bedrock's `@oak_double_slab`, and glass, stained glass, leaves, glowstone, a slab that is not double
@@ -486,28 +488,31 @@ them cannot say of or that they disagree on. So such a check refuses a component
 target refuses it, since it reports what every target raises.
 
 A component anywhere else is `E_ROUTE_UNREACHABLE_COMPONENT` at its line: the message says where
-that kind of component reaches the layer under the floor, and the fix moves it there. An observer's
-fix names only what its line gets wrong: `facing=up` on one at `y = 0` or at `y = 1` over a floor
-block that passes power, the row or the floor block for one already looking up, and both for any
-other. A component at `y = 1` over a floor block that passes no power is refused the same way: the
-message names the block, a note points at the member that lays it, and the fix offers `y=0`, or a
-floor block that passes power, which alone helps a door. So is a `piston` looking down, which would
-push into the torch under it, and an actuator whose riser would drive another component as well. The
-cell the riser's torch powers, the actuator itself in the floor row or the block under it at
-`y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or block
-that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since power moves
-no sensor, though its own power is bound by the rule below. Under an actuator at `y = 1` that cell
-is a floor block, which may not be one that power moves, whichever member lays it, nor one a Tier 0
-part or raw member lays: a `fill` of `@note_block` there would ring each time the riser drives the
-actuator. The message names that block, a note points at the member that lays it, and the fix offers
-`y=0`, which a door lacks, or what the floor block needs: a block that power does not move, or a
-member that is no Tier 0 part or raw member to lay it. When what stands beside that floor block is
-refused too, one finding names both, with a note at each member involved, and its fix moves the
-actuator or rebuilds both, since `y=0` or a new floor block alone would leave the other.
+that kind of component reaches the layer under the floor, and the fix moves it there. The fix for an
+observer, a lever or a button names only what its line gets wrong: `facing=up` on an observer at `y
+= 0`, or on any of them at `y = 1` over a floor block that passes power, the row or the floor block
+for one already looking up, and both for any other. A lever or button is offered the floor row `y =
+0` too, which it reaches the circuit from however it is turned, though there it stands in the
+floor's place, in a cell a player can step into. A component at `y = 1` over a floor block that
+passes no power is refused the same way: the message names the block, a note points at the member
+that lays it, and the fix offers `y=0`, or a floor block that passes power, which alone helps a
+door. So is a `piston` looking down, which would push into the torch under it, and an actuator whose
+riser would drive another component as well. The cell the riser's torch powers, the actuator itself
+in the floor row or the block under it at `y = 1`, powers whatever stands beside it in the floor row
+or over it, so no other actuator or block that power moves, and no Tier 0 part or raw member, may
+stand there. A sensor may, since power moves no sensor, though its own power is bound by the rule
+below. Under an actuator at `y = 1` that cell is a floor block, which may not be one that power
+moves, whichever member lays it, nor one a Tier 0 part or raw member lays: a `fill` of `@note_block`
+there would ring each time the riser drives the actuator. The message names that block, a note
+points at the member that lays it, and the fix offers `y=0`, which a door lacks, or what the floor
+block needs: a block that power does not move, or a member that is no Tier 0 part or raw member to
+lay it. When what stands beside that floor block is refused too, one finding names both, with a note
+at each member involved, and its fix moves the actuator or rebuilds both, since `y=0` or a new floor
+block alone would leave the other.
 
 ```text
-room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
-  note: Fix: set `y=0` on it
+room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole
+  note: Fix: set `y=1 facing=up` on it over a floor block that passes power, or `y=0`
 ```
 
 A plate on a floor of glass reaches nothing under it, since the glass passes none of its power to
@@ -522,13 +527,13 @@ room.crn:5:3:   note: the `minecraft:glass` under the pressure_plate `p` is laid
 A `level` whose base row is above 0 stands each member under it that many rows over its own `y=`, so
 no `y=` the member is written with brings it down to the floor row. The message names the `level`
 beside the row, and the fix moves the component out of the `level` to the scope's top level. Where
-`level y=1` stands a pressure plate, an observer or an actuator but a door at `y = 1`, a row it
-reaches the circuit from, the fix first offers what that row needs: a floor block that passes power
-under it, or `facing=up` on an observer.
+`level y=1` stands a pressure plate, a lever, a button, an observer or an actuator but a door at
+`y = 1`, a row it reaches the circuit from, the fix first offers what that row needs: a floor block
+that passes power under it, or `facing=up` on a lever, a button or an observer.
 
 ```text
-room.crn:10:5: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2, under `level y=2`, cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
-  note: Fix: move it out of the `level` to the scope's top level, and set `y=0` on it
+room.crn:10:5: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2, under `level y=2`, cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole
+  note: Fix: move it out of the `level` to the scope's top level, and set `y=1 facing=up` on it over a floor block that passes power, or `y=0`
 ```
 
 Coupling reads the floor row and the row over it by block as well as by member: whatever member lays

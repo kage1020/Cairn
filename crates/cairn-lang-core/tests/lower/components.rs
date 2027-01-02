@@ -76,6 +76,29 @@ fn a_lever_or_button_hangs_on_the_wall_facing_away_from_it() {
 }
 
 #[test]
+fn facing_hangs_a_lever_or_button_on_the_block_behind_it() {
+    // Along the back wall, `offset=` grows toward the west, so `left` faces east.
+    for (written, face, facing) in [
+        ("up", "floor", "south"),
+        ("down", "ceiling", "south"),
+        ("in", "wall", "south"),
+        ("out", "wall", "north"),
+        ("left", "wall", "east"),
+        ("right", "wall", "west"),
+    ] {
+        for (keyword, id) in [("lever", "lever"), ("button", "oak_button")] {
+            assert_eq!(
+                built(&format!(
+                    "{keyword} at=inside.back offset=2 y=1 facing={written}"
+                )),
+                [(BACK, format!("minecraft:{id}[face={face},facing={facing}]"))],
+                "{keyword} facing={written}",
+            );
+        }
+    }
+}
+
+#[test]
 fn an_observer_piston_or_dispenser_faces_away_from_the_wall_unless_its_line_turns_it() {
     // Along the back wall, `offset=` grows toward the west, so `left` faces east.
     for (written, facing) in [
@@ -264,7 +287,7 @@ fn a_button_bound_outside_the_button_family_is_refused_and_built_from_the_defaul
     assert_eq!(&src[refusal.span.clone()], "@oak_planks");
     assert_eq!(
         refusal.primary,
-        "button derives `face` / `facing` from the wall it hangs on and `minecraft:oak_planks` \
+        "button derives `face` / `facing` from the block it hangs on and `minecraft:oak_planks` \
          is not a button, so those states have nowhere to go",
     );
     assert_eq!(

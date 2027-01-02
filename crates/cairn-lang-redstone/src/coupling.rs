@@ -199,6 +199,8 @@ struct Component<'a> {
     lift: Option<(u32, &'a Member)>,
     cells: Vec<Cell>,
     facing: Option<Face>,
+    /// Whether it powers the block under it whole, as a sensor standing on that block does.
+    powers_under: bool,
     span: Span,
     named: String,
 }
@@ -631,13 +633,16 @@ fn component<'a>(
 ) -> Option<Component<'a>> {
     let line = (member.span.start, member.span.end);
     let resolved = built.get(&line)?;
-    let facing = component_blocks(resolved)
-        .next()
-        .and_then(|(state, _)| state.properties.get("facing"))
+    let state = component_blocks(resolved).next().map(|(state, _)| state);
+    let facing = state
+        .and_then(|state| state.properties.get("facing"))
         .and_then(|name| Face::from_name(name));
     let cells: Vec<Cell> = component_blocks(resolved).map(|(_, cell)| cell).collect();
     let cell = cells.iter().copied().min_by_key(|&(x, y, z)| (y, z, x))?;
     let keyword = member.role.keyword();
+    let powers_under = state
+        .and_then(|state| spread::of_sensor(keyword, state))
+        .is_some_and(Spread::powers_under);
     let named = match &member.id {
         Some(id) => format!("the {keyword} `{}`", shown_text(id)),
         None => format!("the {keyword}"),
@@ -648,6 +653,7 @@ fn component<'a>(
         lift: lifts.get(&line).copied().filter(|&(row, _)| row > 0),
         cells,
         facing,
+        powers_under,
         span: member.span.clone(),
         named,
     })
@@ -774,14 +780,9 @@ fn pad_for<'a>(
                 "stand the plate on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it",
             ));
         }
-        "lever" | "button" if y == 0 => PadKind::Dust,
-        "lever" | "button" => {
-            return Err(Unreachable::new(
-                "a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it",
-                "set `y=0` on it",
-            )
-            .under_level(FIX_FLOOR_ROW_LIFTED));
-        }
+        "lever" | "button" if y == 0 && sensor.powers_under => PadKind::Block,
+        "lever" | "button" if y == 0 || (on_floor && sensor.powers_under) => PadKind::Dust,
+        "lever" | "button" => return Err(switch_unreachable(sensor.powers_under, under.as_ref())),
         "daylight" if y == 0 => PadKind::Repeater,
         "daylight" => {
             return Err(Unreachable::new(
@@ -792,50 +793,8 @@ fn pad_for<'a>(
         }
         "observer" if sensor.facing == Some(Face::Up) && (y == 0 || on_floor) => PadKind::Observer,
         _ => {
-            // spec/redstone "Place-and-route": each fix names only what the line gets wrong.
             let looks_up = sensor.facing == Some(Face::Up);
-            let raised = match under {
-                Some(Floor::Passes) => "write `facing=up` on the observer",
-                Some(Floor::Insulates(_)) => {
-                    "write `facing=up` on the observer, and build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it"
-                }
-                _ if looks_up => {
-                    "stand the observer on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
-                }
-                _ => {
-                    "write `facing=up` on the observer, and stand it on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
-                }
-            };
-            let fix = match under {
-                Some(Floor::Passes) => "write `facing=up` on the observer",
-                _ if y == 0 => "write `facing=up` on the observer",
-                Some(Floor::Insulates(_)) => {
-                    "write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`"
-                }
-                Some(Floor::Air) if looks_up => {
-                    "set `y=0` on it, or stand it on a floor block that passes power"
-                }
-                Some(Floor::Air) => {
-                    "write `facing=up` on the observer, and set `y=0` on it, or stand it on a floor block that passes power"
-                }
-                None if looks_up => {
-                    "set `y=0` on it, or `y=1` over a floor block that passes power"
-                }
-                None => {
-                    "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power"
-                }
-            };
-            let lifted = if looks_up {
-                "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
-            } else {
-                "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
-            };
-            return Err(Unreachable::new(
-                "an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
-                fix,
-            )
-            .under_level(lifted)
-            .raised(raised));
+            return Err(observer_unreachable(looks_up, y, under.as_ref()));
         }
     };
     if let Some(Floor::Insulates(block)) = under {
@@ -849,7 +808,94 @@ fn pad_for<'a>(
     Ok((kind, (x, z)))
 }
 
-/// The fix of a lever, button or daylight detector a `level` lifts off the floor row.
+/// Why an observer at row `y` over `under` reaches no circuit, `looks_up` whether it faces up.
+fn observer_unreachable<'a>(looks_up: bool, y: u32, under: Option<&Floor<'_>>) -> Unreachable<'a> {
+    // spec/redstone "Place-and-route": each fix names only what the line gets wrong.
+    let raised = match under {
+        Some(Floor::Passes) => "write `facing=up` on the observer",
+        Some(Floor::Insulates(_)) => {
+            "write `facing=up` on the observer, and build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it"
+        }
+        _ if looks_up => {
+            "stand the observer on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
+        }
+        _ => {
+            "write `facing=up` on the observer, and stand it on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
+        }
+    };
+    let fix = match under {
+        Some(Floor::Passes) => "write `facing=up` on the observer",
+        _ if y == 0 => "write `facing=up` on the observer",
+        Some(Floor::Insulates(_)) => {
+            "write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`"
+        }
+        Some(Floor::Air) if looks_up => {
+            "set `y=0` on it, or stand it on a floor block that passes power"
+        }
+        Some(Floor::Air) => {
+            "write `facing=up` on the observer, and set `y=0` on it, or stand it on a floor block that passes power"
+        }
+        None if looks_up => "set `y=0` on it, or `y=1` over a floor block that passes power",
+        None => {
+            "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power"
+        }
+    };
+    let lifted = if looks_up {
+        "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
+    } else {
+        "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
+    };
+    Unreachable::new(
+        "an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+        fix,
+    )
+    .under_level(lifted)
+    .raised(raised)
+}
+
+/// Why a lever or button above the floor row over `under` reaches no circuit, `stands` whether it
+/// is written `facing=up`.
+fn switch_unreachable<'a>(stands: bool, under: Option<&Floor<'_>>) -> Unreachable<'a> {
+    let lifted = if stands {
+        "move it out of the `level` to the scope's top level, and set `y=1` on it over a floor block that passes power, or `y=0`"
+    } else {
+        "move it out of the `level` to the scope's top level, and set `y=1 facing=up` on it over a floor block that passes power, or `y=0`"
+    };
+    let (fix, raised) = match under {
+        Some(Floor::Passes) => (
+            "write `facing=up` to stand it on the floor, or set `y=0` on it",
+            "write `facing=up` to stand it on the floor",
+        ),
+        Some(Floor::Insulates(_)) => (
+            "write `facing=up` to stand it on the floor, and build the floor under it of a block that passes power, such as `@stone`, or set `y=0` on it",
+            "write `facing=up` to stand it on the floor, and build the floor under it of a block that passes power, such as `@stone`",
+        ),
+        Some(Floor::Air) if stands => (
+            "stand it on a floor block that passes power, or set `y=0` on it",
+            "stand it on a floor block that passes power",
+        ),
+        Some(Floor::Air) => (
+            "write `facing=up` and stand it on a floor block that passes power, or set `y=0` on it",
+            "write `facing=up` and stand it on a floor block that passes power",
+        ),
+        None if stands => (
+            "set `y=1` on it over a floor block that passes power, or `y=0`",
+            lifted,
+        ),
+        None => (
+            "set `y=1 facing=up` on it over a floor block that passes power, or `y=0`",
+            lifted,
+        ),
+    };
+    Unreachable::new(
+        "a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
+        fix,
+    )
+    .under_level(lifted)
+    .raised(raised)
+}
+
+/// The fix of a daylight detector a `level` lifts off the floor row.
 const FIX_FLOOR_ROW_LIFTED: &str =
     "move it out of the `level` to the scope's top level, and set `y=0` on it";
 

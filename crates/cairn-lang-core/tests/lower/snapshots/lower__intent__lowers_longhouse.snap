@@ -386,8 +386,11 @@ structs:
             value: 4
           y:
             kind: Int
-            value: 0
-        intent_state: {}
+            value: 1
+        intent_state:
+          facing:
+            kind: Ident
+            value: up
       - id: east_switch
         address: "lever@inside.front[1]"
         role:
@@ -408,46 +411,11 @@ structs:
             value: 16
           y:
             kind: Int
-            value: 0
-        intent_state: {}
-      - id: west_table
-        address: "fill[0]"
-        role:
-          kind: Fill
-        mat_slot: board
-        arguments:
-          from:
-            kind: Coord
-            value:
-              x: 4
-              y: 1
-              z: 9
-          to:
-            kind: Coord
-            value:
-              x: 4
-              y: 1
-              z: 9
-        intent_state: {}
-      - id: east_table
-        address: "fill[1]"
-        role:
-          kind: Fill
-        mat_slot: board
-        arguments:
-          from:
-            kind: Coord
-            value:
-              x: 16
-              y: 1
-              z: 9
-          to:
-            kind: Coord
-            value:
-              x: 16
-              y: 1
-              z: 9
-        intent_state: {}
+            value: 1
+        intent_state:
+          facing:
+            kind: Ident
+            value: up
       - id: glow_a
         address: "lamp@inside.back[0]"
         role:

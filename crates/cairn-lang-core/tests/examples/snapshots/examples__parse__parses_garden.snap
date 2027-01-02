@@ -121,11 +121,6 @@ items:
           kind: Token
           value: stone_brick_slab
       - kind: Slot
-        slot: seat
-        value:
-          kind: Token
-          value: "stone_brick_slab[type=top]"
-      - kind: Slot
         slot: hedge
         value:
           kind: Token
@@ -473,37 +468,16 @@ items:
           - key: y
             value:
               kind: Int
-              value: 0
+              value: 1
+          - key: facing
+            value:
+              kind: Ident
+              value: up
         binding:
           kind: DotRef
           value:
             - sig
             - switch
-      - kind: Generic
-        keyword: fill
-        args:
-          - key: id
-            value:
-              kind: Ident
-              value: seat
-          - key: mat_slot
-            value:
-              kind: Ident
-              value: seat
-          - key: from
-            value:
-              kind: Coord
-              value:
-                x: 4
-                y: 1
-                z: 9
-          - key: to
-            value:
-              kind: Coord
-              value:
-                x: 4
-                y: 1
-                z: 9
       - kind: Logic
         lhs:
           - sig

@@ -252,6 +252,35 @@ fn a_sensor_beside_a_door_frame_gives_the_door_no_power() {
 }
 
 #[test]
+fn a_standing_switch_reaches_the_circuit_through_the_block_under_it() {
+    for (written, kind) in [
+        ("y=0", PadKind::Dust),
+        ("y=0 facing=down", PadKind::Dust),
+        ("y=0 facing=up", PadKind::Block),
+        ("y=1 facing=up", PadKind::Dust),
+    ] {
+        for keyword in ["lever", "button"] {
+            let source = room(&format!(
+                "  door id=d side=front at=center\n  \
+                 {keyword} id=s at=inside.back offset=4 {written} -> sig.a\n  \
+                 door[id=d] opened_by=sig.a\n  \
+                 circuit region=floor void=3\n"
+            ));
+            for edition in [Edition::Java, Edition::Bedrock] {
+                let pads: Vec<PadKind> = terminals(&source, edition)
+                    .into_iter()
+                    .filter_map(|(tile, _)| match tile {
+                        TileKind::Pad { pad } => Some(pad),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(pads, [kind], "{source}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_sensor_nothing_reads_has_no_pad() {
     let source = room(
         "  door id=d side=front at=center\n  \
@@ -582,28 +611,72 @@ struct Unreachable {
     fix: &'static str,
 }
 
-/// Levers, buttons, daylight detectors and pressure plates written where no pad under the floor
-/// reaches them.
-fn sensors_out_of_reach() -> [Unreachable; 4] {
+/// Levers and buttons written where or as no pad under the floor reaches them.
+fn switches_out_of_reach() -> [Unreachable; 6] {
     [
-        Unreachable {
-            body: "  lever id=l at=inside.back offset=4 y=2 -> sig.a\n  door[id=d] opened_by=sig.a\n",
-            refused: &[(
-                "lever id=l at=inside.back offset=4 y=2 -> sig.a",
-                "the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it",
-                &[],
-            )],
-            fix: "Fix: set `y=0` on it",
-        },
         Unreachable {
             body: "  button id=b at=inside.back offset=4 y=1 -> sig.a\n  door[id=d] opened_by=sig.a\n",
             refused: &[(
                 "button id=b at=inside.back offset=4 y=1 -> sig.a",
-                "the button `b` at y=1 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it",
+                "the button `b` at y=1 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
                 &[],
             )],
-            fix: "Fix: set `y=0` on it",
+            fix: "Fix: write `facing=up` to stand it on the floor, or set `y=0` on it",
         },
+        Unreachable {
+            body: "  lever id=l at=inside.left offset=4 y=1 facing=down -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:glass at=1,0,4\n",
+            refused: &[(
+                "lever id=l at=inside.left offset=4 y=1 facing=down -> sig.a",
+                "the lever `l` at y=1 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` to stand it on the floor, and build the floor under it of a block that passes power, such as `@stone`, or set `y=0` on it",
+        },
+        Unreachable {
+            body: "  lever id=l at=inside.left offset=4 y=1 -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:air at=1,0,4\n",
+            refused: &[(
+                "lever id=l at=inside.left offset=4 y=1 -> sig.a",
+                "the lever `l` at y=1 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` and stand it on a floor block that passes power, or set `y=0` on it",
+        },
+        Unreachable {
+            body: "  lever id=l at=inside.left offset=4 y=1 facing=up -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:air at=1,0,4\n",
+            refused: &[(
+                "lever id=l at=inside.left offset=4 y=1 facing=up -> sig.a",
+                "the lever `l` at y=1 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
+                &[],
+            )],
+            fix: "Fix: stand it on a floor block that passes power, or set `y=0` on it",
+        },
+        Unreachable {
+            body: "  lever id=l at=inside.back offset=4 y=2 -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "lever id=l at=inside.back offset=4 y=2 -> sig.a",
+                "the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
+                &[],
+            )],
+            fix: "Fix: set `y=1 facing=up` on it over a floor block that passes power, or `y=0`",
+        },
+        Unreachable {
+            body: "  button id=b at=inside.back offset=4 y=2 facing=up -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "button id=b at=inside.back offset=4 y=2 facing=up -> sig.a",
+                "the button `b` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole",
+                &[],
+            )],
+            fix: "Fix: set `y=1` on it over a floor block that passes power, or `y=0`",
+        },
+    ]
+}
+
+/// Daylight detectors and pressure plates written where no pad under the floor reaches them.
+fn sensors_out_of_reach() -> [Unreachable; 2] {
+    [
         Unreachable {
             body: "  daylight id=s at=inside.back offset=4 y=1 -> sig.a\n  door[id=d] opened_by=sig.a\n",
             refused: &[(
@@ -794,8 +867,9 @@ fn actuators_out_of_reach() -> [Unreachable; 7] {
 
 #[test]
 fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason() {
-    for case in sensors_out_of_reach()
+    for case in switches_out_of_reach()
         .into_iter()
+        .chain(sensors_out_of_reach())
         .chain(observers_out_of_reach())
         .chain(actuators_out_of_reach())
     {
@@ -831,6 +905,11 @@ fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason()
         }
     }
 }
+
+/// The reason a refusal gives for a lever or button out of reach of the circuit.
+const SWITCH_REACH: &str = "a lever or button reaches the layer under the floor from the floor \
+                            row `y = 0`, or from `y = 1` standing up, `facing=up`, on a block \
+                            that passes power, which it powers whole";
 
 /// The reason a refusal gives for an observer out of reach of the circuit.
 const OBSERVER_REACH: &str = "an observer reaches the layer under the floor only looking up, so \
@@ -884,10 +963,10 @@ fn a_component_a_level_lifts_out_of_reach_is_moved_out_of_the_level() {
         lifted(
             "button id=b at=inside.back offset=8 y=0 -> sig.b",
             ("the button `b`", 2, 2),
-            "a lever or button reaches the layer under the floor only from the floor row `y = 0`, \
-             the row over it",
+            SWITCH_REACH,
             None,
-            out_of_level,
+            "move it out of the `level` to the scope's top level, and set `y=1 facing=up` on it \
+             over a floor block that passes power, or `y=0`",
         ),
         lifted(
             "daylight id=s at=inside.back offset=11 y=0 -> sig.s",
@@ -1040,9 +1119,8 @@ fn a_component_level_y_1_stands_over_the_floor_is_offered_first_what_that_row_ne
         raised(
             "button id=t at=inside.left offset=8 y=0 -> sig.t",
             "the button `t`",
-            "a lever or button reaches the layer under the floor only from the floor row `y = 0`, \
-             the row over it",
-            out_of_level,
+            SWITCH_REACH,
+            "write `facing=up` to stand it on the floor",
         ),
         raised(
             "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.f",
@@ -1073,11 +1151,15 @@ fn a_level_at_y_0_lifts_nothing_and_one_onto_a_floor_block_keeps_a_component_in_
         [(
             "E_ROUTE_UNREACHABLE_COMPONENT",
             "lever id=l at=inside.back offset=4 y=2 -> sig.a",
-            "struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever \
-             or button reaches the layer under the floor only from the floor row `y = 0`, the row \
-             over it"
-                .to_owned(),
-            vec![(None, "Fix: set `y=0` on it".to_owned())],
+            format!(
+                "struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: \
+                 {SWITCH_REACH}"
+            ),
+            vec![(
+                None,
+                "Fix: set `y=1 facing=up` on it over a floor block that passes power, or `y=0`"
+                    .to_owned()
+            )],
         )],
     );
     let source = room(

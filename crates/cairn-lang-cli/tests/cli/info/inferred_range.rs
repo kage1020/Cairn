@@ -474,8 +474,9 @@ fn a_run_an_edition_refuses_still_reports_the_conflict_and_its_json_carries_only
         format!(
             "{SCOPED_FLOOR_NOTE}s.crn:9:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the \
              lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches \
-             the layer under the floor only from the floor row `y = 0`, the row over it\n  \
-             note: Fix: set `y=0` on it\n{notes}"
+             the layer under the floor from the floor row `y = 0`, or from `y = 1` standing up, \
+             `facing=up`, on a block that passes power, which it powers whole\n  note: Fix: set \
+             `y=1 facing=up` on it over a floor block that passes power, or `y=0`\n{notes}"
         ),
     );
 

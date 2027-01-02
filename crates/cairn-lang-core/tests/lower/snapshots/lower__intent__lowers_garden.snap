@@ -20,9 +20,6 @@ themes:
       rim:
         kind: Token
         value: stone_brick_slab
-      seat:
-        kind: Token
-        value: "stone_brick_slab[type=top]"
       hedge:
         kind: Token
         value: oak_leaves
@@ -224,7 +221,7 @@ structs:
               z: 0
         intent_state: {}
       - id: crown_west
-        address: "fill[6]"
+        address: "fill[5]"
         role:
           kind: Fill
         mat_slot: hedge
@@ -243,7 +240,7 @@ structs:
               z: 6
         intent_state: {}
       - id: crown_east
-        address: "fill[7]"
+        address: "fill[6]"
         role:
           kind: Fill
         mat_slot: hedge
@@ -319,7 +316,7 @@ structs:
               z: 9
         intent_state: {}
       - id: bed_east
-        address: "fill[5]"
+        address: "fill[4]"
         role:
           kind: Fill
         mat_slot: bloom
@@ -379,27 +376,11 @@ structs:
             value: 4
           y:
             kind: Int
-            value: 0
-        intent_state: {}
-      - id: seat
-        address: "fill[4]"
-        role:
-          kind: Fill
-        mat_slot: seat
-        arguments:
-          from:
-            kind: Coord
-            value:
-              x: 4
-              y: 1
-              z: 9
-          to:
-            kind: Coord
-            value:
-              x: 4
-              y: 1
-              z: 9
-        intent_state: {}
+            value: 1
+        intent_state:
+          facing:
+            kind: Ident
+            value: up
       - id: west_a
         address: "lamp@inside.left[0]"
         role:

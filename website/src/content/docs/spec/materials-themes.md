@@ -208,8 +208,8 @@ catalogs declare the same tokens, so a theme that binds only these resolves on e
 | `@trapdoor.default` | The trapdoor a `trapdoor` sets when no `mat_slot=` binds one |
 | `@note_block.default` | The note block a `note_block` sets |
 | `@pressure_plate.default` | The block a `pressure_plate` places when no `mat_slot=` binds one |
-| `@lever.default` | The lever a `lever` hangs on its wall |
-| `@button.default` | The button a `button` hangs on its wall when no `mat_slot=` binds one |
+| `@lever.default` | The lever a `lever` sets |
+| `@button.default` | The button a `button` sets when no `mat_slot=` binds one |
 | `@daylight.default` | The daylight detector a `daylight` sets |
 | `@observer.default` | The observer an `observer` sets |
 | `@lamp.default` | The redstone lamp a `lamp` sets |

@@ -57,11 +57,11 @@ the pack cannot say, a block whose id is `chest` or ends in `_chest` is taken as
 the error. A chest holds no contents ([Entities §8.3](/spec/entities/#83-where-the-line-is-drawn)).
 
 A `lever`, `button`, `daylight`, `observer`, `lamp`, `piston` or `dispenser` takes its cell as a
-chest does ([Redstone §14.2](/spec/redstone/#142-signal-binding)). A lever or button hangs on the
-wall: `face=wall`, and a `facing` away from the wall, which nothing on its line overrides. An
-observer, piston or dispenser faces away from the wall unless a `facing=` on its line turns it,
-with `up` and `down` beside a chest's four words. Each is built unpowered, so its `powered`,
-`lit`, `extended` or `triggered` is never written.
+chest does ([Redstone §14.2](/spec/redstone/#142-signal-binding)). Each but the daylight detector
+and the lamp faces away from the wall unless a `facing=` on its line turns it, with `up` and `down`
+beside a chest's four words. A lever or button takes its `face` from that too: `wall` from a
+horizontal way, `floor` from `up` and `ceiling` from `down`. Each is built unpowered, so its
+`powered`, `lit`, `extended` or `triggered` is never written.
 
 The Tier 0 parts, `repeater`, `comparator`, `redstone_torch` and `redstone_dust`, take their
 cells and their turns as [Redstone §14.1](/spec/redstone/#tier-0-parts) says. A repeater's or

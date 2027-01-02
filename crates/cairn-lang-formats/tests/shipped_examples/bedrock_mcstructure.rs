@@ -212,11 +212,11 @@ fn control_room_components_carry_the_bedrock_states_of_each_target() {
             [
                 (
                     "minecraft:lever",
-                    states(&["lever_direction=north", "open_bit=0"])
+                    states(&["lever_direction=up_north_south", "open_bit=0"])
                 ),
                 (
                     "minecraft:stone_button",
-                    states(&["button_pressed_bit=0", "facing_direction=2"]),
+                    states(&["button_pressed_bit=0", "facing_direction=1"]),
                 ),
                 (
                     "minecraft:daylight_detector",

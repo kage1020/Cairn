@@ -556,11 +556,11 @@ const SWEEP: &[(&str, &str)] = &[
     ),
     (
         "lever",
-        "  lever id=v class=c at=inside.front offset=1 y=1\n",
+        "  lever id=v class=c at=inside.front offset=1 y=1 facing=up\n",
     ),
     (
         "button",
-        "  button id=b class=c mat_slot=m at=inside.front offset=2 y=1\n",
+        "  button id=b class=c mat_slot=m at=inside.front offset=2 y=1 facing=up\n",
     ),
     (
         "daylight",

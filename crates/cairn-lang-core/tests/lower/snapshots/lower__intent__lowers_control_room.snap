@@ -26,9 +26,6 @@ themes:
       step:
         kind: Token
         value: stone_brick_stairs
-      shelf:
-        kind: Token
-        value: "stone_brick_slab[type=top]"
     selectors: []
 defs: []
 sites: []
@@ -101,8 +98,11 @@ structs:
             value: 2
           y:
             kind: Int
-            value: 0
-        intent_state: {}
+            value: 1
+        intent_state:
+          facing:
+            kind: Ident
+            value: up
       - id: sun
         address: "daylight@back.outside[0]"
         role:
@@ -146,8 +146,11 @@ structs:
             value: 6
           y:
             kind: Int
-            value: 0
-        intent_state: {}
+            value: 1
+        intent_state:
+          facing:
+            kind: Ident
+            value: up
       - id: watch
         address: "observer@inside.left[0]"
         role:
@@ -173,44 +176,6 @@ structs:
           facing:
             kind: Ident
             value: up
-      - id: power_shelf
-        address: "fill[0]"
-        role:
-          kind: Fill
-        mat_slot: shelf
-        arguments:
-          from:
-            kind: Coord
-            value:
-              x: 2
-              y: 1
-              z: 11
-          to:
-            kind: Coord
-            value:
-              x: 2
-              y: 1
-              z: 11
-        intent_state: {}
-      - id: bell_shelf
-        address: "fill[1]"
-        role:
-          kind: Fill
-        mat_slot: shelf
-        arguments:
-          from:
-            kind: Coord
-            value:
-              x: 6
-              y: 1
-              z: 11
-          to:
-            kind: Coord
-            value:
-              x: 6
-              y: 1
-              z: 11
-        intent_state: {}
       - id: light
         address: "lamp@inside.back[0]"
         role:
