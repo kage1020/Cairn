@@ -492,6 +492,66 @@ fn a_bedrock_nbt_compound_is_put_over_what_the_writer_builds_key_by_key() {
     );
 }
 
+/// The game hangs a loaded painting by the cell its `pos` lies in, so an even side's middle, on
+/// the border of two cells, would move it.
+#[test]
+fn java_points_a_painting_at_the_cell_it_hangs_by() {
+    let hung = |line: &str| {
+        let array = lowered(
+            &format!(
+                "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=11x11\n  \
+                 floor mat_slot=wall\n  walls mat_slot=wall height=5\n  painting {line}\n"
+            ),
+            Edition::Java,
+            "26.3",
+        );
+        let entities = java_entities(&array, "26.3");
+        let [painting] = entities.as_slice() else {
+            panic!("one painting: {entities:?}");
+        };
+        let (place, _) = painting.split_once(",nbt:").expect("an nbt");
+        place.trim_start_matches('{').to_owned()
+    };
+    for (line, place) in [
+        // 1x1, 2x1, 1x2 and 2x2, each hung by its bottom-left cell, and 4x4, hung by the cell one
+        // right of it and one up.
+        (
+            "at=inside.back offset=4 y=2 variant=kebab",
+            "pos:[6.5d,2.5d,1.03125d],blockPos:[6,2,1]",
+        ),
+        (
+            "at=inside.back offset=4 y=2 variant=sunset",
+            "pos:[6.5d,2.5d,1.03125d],blockPos:[6,2,1]",
+        ),
+        (
+            "at=inside.back offset=4 y=2 variant=graham",
+            "pos:[6.5d,2.5d,1.03125d],blockPos:[6,2,1]",
+        ),
+        (
+            "at=inside.back offset=4 y=2 variant=match",
+            "pos:[6.5d,2.5d,1.03125d],blockPos:[6,2,1]",
+        ),
+        (
+            "at=3,2,1 facing=south variant=pointer",
+            "pos:[4.5d,3.5d,1.03125d],blockPos:[4,3,1]",
+        ),
+        (
+            "at=inside.front offset=4 y=2 variant=match",
+            "pos:[4.5d,2.5d,9.96875d],blockPos:[4,2,9]",
+        ),
+        (
+            "at=inside.left offset=4 y=2 variant=match",
+            "pos:[1.03125d,2.5d,4.5d],blockPos:[1,2,4]",
+        ),
+        (
+            "at=inside.right offset=4 y=2 variant=match",
+            "pos:[9.96875d,2.5d,6.5d],blockPos:[9,2,6]",
+        ),
+    ] {
+        assert_eq!(hung(line), place, "{line}");
+    }
+}
+
 /// A painting inside each wall of a 7x5 room, so one faces each compass direction.
 const GALLERY: &str = "theme t:\n  slot wall -> @cobblestone\n\n\
                        struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
