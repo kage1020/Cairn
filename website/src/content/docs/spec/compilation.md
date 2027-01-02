@@ -284,13 +284,12 @@ it in every cell of that row but these:
 - a cell of the wall ring, when the walls hold row `N`. Over `walls height=4`, a `floor` under
   `level y=4` lies inside the room, and one under `level y=5`, where no wall holds the row, covers
   the whole footprint;
-- a cell the roof's slope has come in past, above the lowest cell the roof draws over that column,
-  and a cell of the ring that `to_roof=true` carries up to the roof
-  ([§4.3](#43-gable-roof-voxel-rules)). A `floor` among the slopes is an attic's, and keeps inside
-  them. Above the roof's last row nothing is left out.
+- a cell at or above the lowest cell the roof draws over that column, and a cell of the ring that
+  `to_roof=true` carries up to the roof ([§4.3](#43-gable-roof-voxel-rules)). A `floor` among the
+  slopes is an attic's, and keeps inside them. Above the roof's last row nothing is left out.
 
-A `floor` these leave no cell of, such as one between the walls of a `size=2x2` struct, is
-`E_INVALID_MEMBER`.
+A `floor` these leave no cell of, such as one between the walls of a `size=2x2` struct or on the row
+of a `flat` roof, is `E_INVALID_MEMBER`.
 
 **A struct has one roof plane**, and it seats on the wall top wherever the `roof` is written. A
 `roof` in the body, or under `level y=0`, is the one that draws. In a struct with none there, the

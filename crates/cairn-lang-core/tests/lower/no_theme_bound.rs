@@ -288,3 +288,31 @@ fn a_themeless_column_or_arch_that_fits_is_built_from_its_default_block() {
         ],
     );
 }
+
+#[test]
+fn a_member_on_the_row_of_a_floor_that_paints_nothing_waits_on_that_floor() {
+    let src = "struct s size=5x5\n  \
+               walls mat_slot=w height=2\n  \
+               level y=4\n    \
+               floor mat_slot=f\n    \
+               raw_block at=2,0,2 mat=minecraft:stone\n";
+    let out = lowered(src);
+    assert_eq!(
+        findings(src, &out),
+        [
+            (DiagnosticCode::NoThemeBound, src.trim_end(), S_HAS_NO_THEME),
+            (
+                DiagnosticCode::DeferredMember,
+                "raw_block at=2,0,2 mat=minecraft:stone",
+                "raw_block `at=2,0,2` under `level y=4` (row 4) does not fit in the struct (dims.y=1)",
+            ),
+        ],
+    );
+    assert_eq!(
+        notes(&out.diagnostics[1]),
+        [
+            "a `floor` that would raise the struct to this row paints nothing; the block is placed \
+          once that member's material resolves to a block"
+        ],
+    );
+}

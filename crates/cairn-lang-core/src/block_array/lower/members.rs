@@ -116,9 +116,11 @@ impl StructCtx<'_> {
 
     /// Which members keep [`Self::dims`] below the written height.
     pub(super) fn shortfall(&self) -> Shortfall {
+        let written = &self.written;
         Shortfall {
-            walls: self.written.wall_top > self.wall_top,
-            roof: self.written.rise > self.rise,
+            floor: written.floor_rows == written.height,
+            walls: written.wall_top > self.wall_top,
+            roof: written.rise > self.rise,
         }
     }
 
@@ -160,6 +162,8 @@ pub(super) enum RowFit {
 /// Which members keep the struct built below the struct as written.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Shortfall {
+    /// A `floor` that paints nothing would reach the written height by itself.
+    floor: bool,
     /// A `walls` member that would reach higher paints nothing.
     walls: bool,
     /// A `roof` that would rise higher draws nothing.
@@ -170,9 +174,11 @@ impl Shortfall {
     /// The members the missing rows wait on, completing "rows N to M wait on …".
     pub(super) fn members(self) -> &'static str {
         match self {
+            Self { floor: true, .. } => "a `floor` that paints nothing",
             Self {
                 walls: true,
                 roof: true,
+                ..
             } => "a `walls` member that paints nothing and a `roof` that draws nothing",
             Self { roof: true, .. } => "a `roof` that draws nothing",
             Self { .. } => "a `walls` member that paints nothing",
@@ -183,9 +189,14 @@ impl Shortfall {
     /// does not, with `outcome` saying what happens to it then: "the stair is built".
     pub(super) fn note(self, rows: &str, outcome: &str) -> String {
         match self {
+            Self { floor: true, .. } => format!(
+                "a `floor` that would raise the struct to {rows} paints nothing; {outcome} once \
+                 that member's material resolves to a block"
+            ),
             Self {
                 walls: true,
                 roof: true,
+                ..
             } => format!(
                 "a `walls` member that paints nothing and a `roof` that draws nothing keep the \
                  struct below {rows}; {outcome} once both build"

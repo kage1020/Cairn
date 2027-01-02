@@ -409,8 +409,8 @@ that reads no `mat_slot=` is not reported, whatever the rest of the module reads
 names a `def` of the file reads the slots of that def. A `mat_slot=` on a keyword that reads none,
 such as a `level`'s, is not a read. Nor, for this warning, is one on a member a `level` drops
 ([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), which paints
-nothing whatever the theme: a `floor` or `roof` above `y=0`, or any member of a `level` whose body
-is `E_UNSUPPORTED_NESTING`.
+nothing whatever the theme: a `roof` over a lower storey, or any member of a `level` whose body is
+`E_UNSUPPORTED_NESTING`.
 
 The three `@intended_targets` codes weigh the file's stated intent against its own floor
 ([Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)).
@@ -756,8 +756,10 @@ struct as written is every member at the size its line asks for, whether or not 
 that draws nothing still rises and overhangs as its line says, and an unreadable value counts as the
 default its `W_IGNORED_ARGUMENT` puts in its place. A `roof` whose `kind=` or `slope_to=` does not
 read may rise as far as any roof on its footprint, and `walls` under a `level` that is not placed
-may hold any row, so a member only they could hold is deferred to them. A `circuit` line that
-reserves no region and an actuator patch that binds no component are refused the same way. [Redstone
+may hold any row, so a member only they could hold is deferred to them. A `floor` on a row that the
+walls and the roof leave no cell of ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), a `circuit` line that reserves
+no region and an actuator patch that binds no component are refused the same way. [Redstone
 §14.2](/spec/redstone/#142-signal-binding) lists the lines that put a `pressure_plate` nowhere,
 which put a `chest`, a `trapdoor` set by a wall and every other sensor or actuator but `door`
 nowhere too, and for a sensor or actuator the drop reaches past the block array as well: its binding
@@ -765,13 +767,14 @@ is still read, so its signal stays in the netlist with no component behind it, a
 so in a note.
 
 A member the struct would have held had another member built is `W_DEFERRED_MEMBER` instead, with a
-note saying which member has the repair: a `walls` that paints nothing, a `roof` that draws nothing,
-or a `level` that is not placed. That member's finding, or the scope's `W_NO_THEME_BOUND`, says why
-it did not build. A member whose line is wrong too is `E_INVALID_MEMBER` all the same, and so is one
-whose line also writes what the pass does not lower yet, so neither hides a line's own fault. A
-`door`'s material is judged too, whatever refuses or defers it, so a refused material is not hidden
-either. The members under a `level` that is not placed are the exception: `E_UNSUPPORTED_NESTING`
-says that level produces no blocks, and their own lines are read once it is placed.
+note saying which member has the repair: a `floor` or `walls` that paints nothing, a `roof` that
+draws nothing, or a `level` that is not placed. That member's finding, or the scope's
+`W_NO_THEME_BOUND`, says why it did not build. A member whose line is wrong too is
+`E_INVALID_MEMBER` all the same, and so is one whose line also writes what the pass does not lower
+yet, so neither hides a line's own fault. A `door`'s material is judged too, whatever refuses or
+defers it, so a refused material is not hidden either. The members under a `level` that is not
+placed are the exception: `E_UNSUPPORTED_NESTING` says that level produces no blocks, and their own
+lines are read once it is placed.
 
 `E_PARTIAL_BUILD` is the run-level counterpart: a finding above says a scope builds without
 something, and this says a scope the command was asked for did not build at all. A scope that lowers

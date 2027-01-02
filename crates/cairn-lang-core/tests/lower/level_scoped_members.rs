@@ -15,6 +15,10 @@ fn defer_reasons(ir: &BlockArrayIr) -> Vec<String> {
 /// What a roof left unbuilt for one over a higher storey draws.
 const LOWER_ROOF: &str = "a `roof` over a lower storey is not yet supported";
 
+/// What a floor with no cell left to lie in draws.
+const FLOOR_TAKEN: &str =
+    "none of this floor is laid: walls and the roof take every cell of its row";
+
 /// A theme binding the members' slots, and a struct header wide enough for a roof ridge.
 const PRELUDE: &str = "theme t:\n  \
                        slot wall -> @cobblestone\n  \
@@ -146,11 +150,27 @@ fn a_floor_the_walls_leave_no_cell_of_is_refused() {
     let ir =
         lowered(&source("\n  level id=upper y=2\n    floor mat_slot=deck\n").replace("9x7", "2x2"));
     assert_eq!(ir.diagnostics[0].code, DiagnosticCode::InvalidMember);
-    assert_eq!(
-        defer_reasons(&ir),
-        ["none of this floor is laid: walls and the slope of the roof take every cell of its row"],
-    );
+    assert_eq!(defer_reasons(&ir), [FLOOR_TAKEN]);
     assert_eq!(planked(only_structure(&ir)), []);
+}
+
+#[test]
+fn a_floor_on_a_row_the_roof_takes_whole_is_refused() {
+    for (kind, row) in [
+        ("flat", 4),
+        ("gable", 7),
+        ("hip", 7),
+        ("shed slope_to=back", 10),
+    ] {
+        let roof = format!("  roof kind={kind} mat_slot=roof\n");
+        let bare = lowered(&source(&roof));
+        let ir = lowered(&source(&format!(
+            "{roof}\n  level id=top y={row}\n    floor mat_slot=deck\n"
+        )));
+        assert_eq!(defer_reasons(&bare), Vec::<String>::new(), "{kind}");
+        assert_eq!(defer_reasons(&ir), [FLOOR_TAKEN], "{kind}");
+        assert_eq!(only_structure(&ir), only_structure(&bare), "{kind}");
+    }
 }
 
 #[test]

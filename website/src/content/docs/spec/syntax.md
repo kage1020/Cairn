@@ -682,8 +682,9 @@ server shows the entry's own line on hover.
 
 **Members.**
 
-- **`floor`.** One layer of its material over the whole footprint, on the base plane. See
-  [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
+- **`floor`.** One layer of its material over the footprint, on the base row of its `level`, inside
+  the walls and the roof that hold that row. See [Compilation Model
+  §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
 - **`walls`.** The footprint's outer ring in its material, from the row above the floor. See
   [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
   - **`height=`.** How many rows the walls rise.

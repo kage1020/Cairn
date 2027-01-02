@@ -37,7 +37,7 @@ fn under_level<'a>(
     }
 }
 
-/// What a body's walls and roofs ask for as written, whether or not they paint or draw.
+/// What a body's floors, walls and roofs ask for as written, whether or not they paint or draw.
 #[derive(Debug)]
 pub(super) struct Written {
     /// Every row the placed `walls` members are written to.
@@ -46,9 +46,12 @@ pub(super) struct Written {
     pub(super) placed_walls: Vec<(u32, u32)>,
     /// The highest of those rows, `0` with none.
     pub(super) wall_top: u32,
+    /// The `y` extent the placed `floor` members reach, `0` with none.
+    pub(super) floor_rows: u32,
     /// The tallest rise of a roof whose line says its shape.
     pub(super) rise: u32,
-    /// The `y` extent of the body with every placed `walls` member painted and every roof drawn.
+    /// The `y` extent of the body with every placed `floor` and `walls` member painted and every roof
+    /// drawn.
     pub(super) height: u32,
     /// The `y` extent [`Self::height`] could grow to once a roof whose line does not say its shape
     /// draws.
@@ -101,11 +104,21 @@ impl Written {
         } else {
             rise
         };
-        let height_with = |rise: u32| 1u32.saturating_add(wall_top).saturating_add(rise);
+        let floor_rows = members
+            .iter()
+            .filter(|(_, m)| matches!(m.role, MemberRole::Floor))
+            .filter_map(|(y_offset, _)| y_offset.map(|row| row.saturating_add(1)))
+            .max()
+            .unwrap_or(0);
+        let height_with = |rise: u32| {
+            let to_the_roof = 1u32.saturating_add(wall_top).saturating_add(rise);
+            to_the_roof.max(floor_rows)
+        };
         Self {
             walls: WallColumn::from_walls(placed.iter().copied()),
             placed_walls: placed,
             wall_top,
+            floor_rows,
             rise,
             height: height_with(rise),
             reach: height_with(reach_rise),
